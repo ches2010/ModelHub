@@ -1,0 +1,275 @@
+import { router } from '@kit.ArkUI';
+import { RepoSummary, SearchHit, RepoParams } from '../common/Types';
+import { RECOMMENDED_DATASETS } from '../common/Recommended';
+import { Tok } from '../common/Design';
+import { Fmt } from '../common/Format';
+import { Err } from '../common/Err';
+import { MsApi } from '../api/MsApi';
+import { Settings } from '../service/Settings';
+
+@Component
+export struct DatasetsTab {
+  @State keyword: string = '';
+  @State list: RepoSummary[] = [];
+  @State loading: boolean = false;
+  @State tip: string = '';
+  @State searched: boolean = false;
+
+  aboutToAppear(): void {
+    this.list = RECOMMENDED_DATASETS;
+  }
+
+  private open(id: string): void {
+    const idx: number = id.indexOf('/');
+    if (idx <= 0 || idx >= id.length - 1) {
+      this.tip = '请输入 命名空间/数据集名，例如 modelscope/gsm8k';
+      return;
+    }
+    const params: RepoParams = {
+      kind: 'dataset',
+      namespace: id.substring(0, idx),
+      name: id.substring(idx + 1)
+    };
+    router.pushUrl({ url: 'pages/RepoDetail', params: params });
+  }
+
+  private async doSearch(): Promise<void> {
+    const kw: string = this.keyword.trim();
+    if (kw.length === 0) {
+      this.list = RECOMMENDED_DATASETS;
+      this.tip = '';
+      this.searched = false;
+      return;
+    }
+    if (kw.indexOf('/') > 0 && kw.indexOf(' ') < 0) {
+      this.open(kw);
+      return;
+    }
+    this.loading = true;
+    this.tip = '';
+    try {
+      const hits: SearchHit[] = await MsApi.searchDatasets(kw, 1, 20, Settings.token);
+      this.list = this.toSummaries(hits);
+      this.searched = true;
+      if (this.list.length === 0) {
+        this.tip = '没有找到匹配的数据集，换个关键词再试';
+      }
+    } catch (e) {
+      this.tip = Err.text(e, '搜索失败');
+    }
+    this.loading = false;
+  }
+
+  private toSummaries(hits: SearchHit[]): RepoSummary[] {
+    const out: RepoSummary[] = [];
+    for (let i = 0; i < hits.length; i++) {
+      const h: SearchHit = hits[i];
+      out.push({
+        namespace: h.namespace,
+        name: h.name,
+        kind: 'dataset',
+        chineseName: h.chineseName,
+        description: h.description,
+        downloads: h.downloads,
+        license: h.license,
+        size: h.size
+      });
+    }
+    return out;
+  }
+
+  build() {
+    Column() {
+      Column() {
+        Text('MODELSCOPE')
+          .fontSize(10)
+          .letterSpacing(2)
+          .fontColor('#FFFFFFB3')
+        Text('数据集')
+          .fontSize(28)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .margin({ top: 6 })
+        Text('匿名即可搜索，逐层浏览后按需下载')
+          .fontSize(12)
+          .fontColor('#FFFFFFD9')
+          .margin({ top: 4 })
+
+        Row() {
+          TextInput({ placeholder: '搜索数据集，或输入 命名空间/数据集名', text: this.keyword })
+            .layoutWeight(1)
+            .height(44)
+            .backgroundColor('#F4FFFD')
+            .borderRadius(12)
+            .padding({ left: 14, right: 14 })
+            .fontSize(13)
+            .placeholderColor(Tok.muted)
+            .onChange((value: string) => {
+              this.keyword = value;
+            })
+            .onSubmit(() => {
+              this.doSearch();
+            })
+          Button('搜索')
+            .height(44)
+            .width(62)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor('#FFFFFF')
+            .fontColor('#00806F')
+            .margin({ left: 8 })
+            .onClick(() => {
+              this.doSearch();
+            })
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('calc(100% - 32vp)')
+      .padding({ left: 18, right: 18, top: 18, bottom: 18 })
+      .linearGradient({ angle: 155, colors: [['#00B39B', 0.0], ['#37D6BE', 1.0]] })
+      .borderRadius(26)
+      .margin({ left: 16, right: 16, top: 10 })
+
+      if (this.tip.length > 0) {
+        Row() {
+          Column().width(3).height(14).backgroundColor(Tok.warn).borderRadius(2)
+          Text(this.tip)
+            .fontSize(11)
+            .fontColor('#8A5A00')
+            .layoutWeight(1)
+            .margin({ left: 8 })
+            .lineHeight(17)
+        }
+        .alignItems(VerticalAlign.Top)
+        .width('calc(100% - 32vp)')
+        .padding(10)
+        .backgroundColor(Tok.warnSoft)
+        .borderRadius(12)
+        .margin({ left: 16, right: 16, top: 12 })
+      }
+
+      Row() {
+        Text(this.searched ? '搜索结果' : '热门数据集')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Tok.text)
+        Text(this.list.length.toString() + ' 项')
+          .fontSize(11)
+          .fontColor(Tok.muted)
+          .margin({ left: 8 })
+        Blank()
+        if (this.loading) {
+          LoadingProgress().width(16).height(16).color(Tok.accent)
+        }
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 18, bottom: 10 })
+
+      if (this.list.length === 0) {
+        Column() {
+          Stack() {
+            Column().width(104).height(104).backgroundColor(Tok.accentSoft).borderRadius(52)
+            Column().width(64).height(64).backgroundColor('#C9F2EA').borderRadius(32)
+            Column().width(20).height(20).backgroundColor(Tok.accent).borderRadius(10)
+          }
+          Text('没有匹配的数据集').fontSize(14).fontColor(Tok.text).margin({ top: 18 })
+          Text('试试 coco、gsm8k、math 之类的关键词')
+            .fontSize(11)
+            .fontColor(Tok.muted)
+            .margin({ top: 6 })
+        }
+        .width('100%')
+        .padding({ top: 48 })
+        .layoutWeight(1)
+      } else {
+        List({ space: 10 }) {
+          ForEach(this.list, (item: RepoSummary) => {
+            ListItem() {
+              this.card(item)
+            }
+          }, (item: RepoSummary) => item.namespace + '/' + item.name)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .padding({ left: 16, right: 16 })
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Tok.bg)
+  }
+
+  @Builder
+  card(item: RepoSummary) {
+    Row() {
+      Column()
+        .width(3)
+        .height(40)
+        .borderRadius(2)
+        .backgroundColor(Tok.accent)
+        .opacity(0.85)
+
+      Column() {
+        Row() {
+          Text(item.name)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Tok.text)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (item.size > 0) {
+            Text(Fmt.size(item.size))
+              .fontSize(9)
+              .fontColor('#00796A')
+              .backgroundColor(Tok.accentSoft)
+              .borderRadius(6)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          }
+        }
+        .width('100%')
+
+        Text(item.chineseName.length > 0 ? item.chineseName : item.namespace + '/' + item.name)
+          .fontSize(11)
+          .fontColor(Tok.accent)
+          .margin({ top: 4 })
+          .maxLines(1)
+
+        Text(item.description.length > 0 ? item.description : '暂无描述')
+          .fontSize(11)
+          .fontColor(Tok.sub)
+          .lineHeight(17)
+          .margin({ top: 5 })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+        Row() {
+          Text('下载 ' + Fmt.count(item.downloads))
+            .fontSize(10)
+            .fontColor(Tok.muted)
+          Blank()
+          Text('查看文件 ›')
+            .fontSize(11)
+            .fontColor(Tok.accent)
+        }
+        .width('100%')
+        .margin({ top: 9 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 12 })
+    }
+    .alignItems(VerticalAlign.Top)
+    .padding(14)
+    .width('100%')
+    .backgroundColor(Tok.card)
+    .borderRadius(Tok.rCard)
+    .shadow({ radius: 18, color: '#0B122010', offsetX: 0, offsetY: 6 })
+    .onClick(() => {
+      this.open(item.namespace + '/' + item.name);
+    })
+  }
+}

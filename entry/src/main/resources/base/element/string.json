@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "魔搭（ModelScope）模型与数据集下载器" },
+    { "name": "EntryAbility_desc", "value": "魔搭下载主入口" },
+    { "name": "EntryAbility_label", "value": "魔搭下载" }
+  ]
+}

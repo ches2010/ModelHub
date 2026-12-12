@@ -1,0 +1,97 @@
+name: build-hap
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sdk_version:
+        description: 'HarmonyOS 命令行工具版本（ErBWs/ohos-sdk 的 release tag）'
+        required: false
+        default: '6.0.0.858'
+      build_mode:
+        description: '构建模式：debug / release'
+        required: false
+        default: 'debug'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Assemble HAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup HarmonyOS command line tools
+        id: ohos
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ github.event.inputs.sdk_version || '6.0.0.858' }}
+          cache: 'true'
+
+      - name: Toolchain info
+        run: |
+          node -v
+          java -version || true
+          which hvigorw || true
+          which ohpm || true
+          hvigorw --version || true
+          ohpm -v || true
+          echo "HOS_SDK_HOME=$HOS_SDK_HOME"
+
+      - name: Install ohpm dependencies
+        run: |
+          ohpm install --all || echo "ohpm install skipped (no dependencies)"
+
+      - name: Assemble HAP
+        run: |
+          hvigorw --mode module \
+            -p product=default \
+            -p buildMode=${{ github.event.inputs.build_mode || 'debug' }} \
+            assembleHap --no-daemon
+
+      - name: List build outputs
+        if: always()
+        run: |
+          echo "--- hap files ---"
+          find . -name "*.hap" -type f -print 2>/dev/null || true
+          echo "--- package dirs ---"
+          ls -la entry/build/default/outputs/default 2>/dev/null || true
+
+      - name: Upload HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hap-${{ github.event.inputs.build_mode || 'debug' }}-${{ github.run_number }}
+          path: |
+            **/build/**/*.hap
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.run_number }}
+          path: |
+            **/build/**/*.log
+            **/.hvigor/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,25 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  static-check:
+    name: ArkTS 静态检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 检查括号配平 / import 路径 / 设计令牌
+        run: python tools/check_sources.py
+
+      - name: 校验 JSON5 配置文件可解析
+        run: python tools/check_configs.py
