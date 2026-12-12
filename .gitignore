@@ -1,0 +1,12 @@
+# DevEco / hvigor
+/node_modules
+/oh_modules
+/.hvigor
+/.idea
+/build
+/entry/build
+/local.properties
+**/.preview
+**/oh_modules
+*.hap
+*.app
