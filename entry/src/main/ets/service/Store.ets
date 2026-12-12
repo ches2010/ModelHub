@@ -147,7 +147,7 @@ export class Store {
     try {
       const policy: fileShare.PolicyInfo = {
         uri: uri,
-        operationMode: fileShare.OperationMode.READ_WRITE
+        operationMode: fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE
       };
       await fileShare.persistPermission([policy]);
       Log.i('Store', 'persist permission ok');
