@@ -2,6 +2,9 @@
 
 [![build-hap](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml)
 [![lint](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml)
+[![release](https://img.shields.io/badge/HAP-v1.0.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
+
+> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.0.0/ModelHub-debug-unsigned.hap)（465 KB，未签名；用你自己的调试证书签名后可侧载安装）
 
 一个原生 HarmonyOS（ArkTS / ArkUI，Stage 模型）应用：从**魔搭 ModelScope** 浏览并下载**模型**与**数据集**文件到应用沙箱。
 
@@ -172,6 +175,7 @@ ModelHub/
 
 - 仓库页 → **Actions** → `build-hap` → 选最新一次运行 → 底部 **Artifacts** 下载 `hap-debug-*`
 - 换 SDK：`Run workflow` 时填 `sdk_version`（如 `6.1.1.280`），或改 workflow 里的默认值
+- 当前 main 分支的构建结论：**成功**（产物 `entry-default-unsigned.hap`，465 KB）。首次失败原因已修：`@kit.NetworkKit` 的响应类型是 `http.HttpResponse`（不是 `HttpRequestResult`）
 - 需要签名产物时，在仓库 Secrets 配置证书后追加一个签名步骤（`hap-sign-tool.jar` 在 SDK 的 `toolchains/lib` 下），当前默认产出 **unsigned HAP**
 
 `lint.yml` 是不依赖 SDK 的快速护栏：`tools/check_sources.py`（括号 / 相对 import / 设计令牌）与 `tools/check_configs.py`（json5 可解析、INTERNET 权限、main_pages 指向的页面存在）。
