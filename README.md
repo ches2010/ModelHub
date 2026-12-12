@@ -2,16 +2,16 @@
 
 [![build-hap](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml)
 [![lint](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml)
-[![release](https://img.shields.io/badge/HAP-v1.1.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
+[![release](https://img.shields.io/badge/HAP-v1.2.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
 
-> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.1.0/ModelHub-debug-unsigned.hap)（514 KB，未签名；用你自己的调试证书签名后可侧载安装）
+> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.2.0/ModelHub-debug-unsigned.hap)（580 KB，未签名；用你自己的调试证书签名后可侧载安装）
 
 一个原生 HarmonyOS（ArkTS / ArkUI，Stage 模型）应用：从**魔搭 ModelScope** 浏览并下载**模型**与**数据集**文件到应用沙箱。
 
 - 包名：`com.modelhub.downloader`
 - 语言/框架：ArkTS + ArkUI 声明式（ArkUI V1 状态管理，兼容性好）
 - 权限：仅 `ohos.permission.INTERNET`
-- 代码规模：23 个 `.ets` 文件、约 3800 行
+- 代码规模：23 个 `.ets` 文件、约 3900 行
 - CI：GitHub Actions 拉取 HarmonyOS 命令行工具链，直接产出 HAP artifact
 
 ---
@@ -254,7 +254,7 @@ ModelHub/
 ## 10. 已知限制与注意
 
 - **不涉及推理**：只下载文件，不内置任何推理运行时（`.gguf`/`.safetensors` 只落盘）。
-- **模型搜索依赖登录**：`POST /api/v1/models` 需要登录态（App 内 Web 登录或手动 Token 均可）。数据集搜索与公开仓库下载不需要登录。
+- **模型搜索无需登录**：`PUT /api/v1/dolphin/models` 匿名可用；登录用于访问私有仓库。
 - **下载落在应用沙箱**：卸载应用会一起清空；如需导出到「文件管理」，可后续接 `@ohos.file.picker`（`DocumentViewPicker.save`）。当前版本未做导出，设置页可复制路径。
 - **体积提醒**：`PAI/COCO2017` 等数据集约 20GB，`stable-diffusion-v1-5` 的 `ckpt` 单个 4.2GB，务必确认存储与流量。
 - **并发上限受系统限制**：`request.downloadFile` 同时活动任务数有系统配额，默认并发 2 已足够稳定，不建议长期开 4。
