@@ -45,6 +45,12 @@
 
 ## 2. 功能
 
+**魔搭登录**
+- 应用内用 Web 组件承载官方登录页（阿里 passport：密码 / 短信 / 扫码均可）
+- 登录后读取 WebView Cookie，用 `GET /api/v1/users/info` 校验身份并落库
+- Cookie 与手动 Access Token 二选一，Token 优先；两者都用于 `Authorization` 或 `Cookie` 头
+- 下载任务同样携带 Cookie，因此私有仓库文件也能下载
+
 **模型 / 数据集**
 - 内置推荐清单（均为验证可访问的公开仓库）+ 关键字搜索
 - 支持直接输入 `命名空间/仓库名` 打开，例如 `Qwen/Qwen2.5-0.5B-Instruct`、`modelscope/gsm8k`
@@ -94,9 +100,35 @@
 
 所有页面共用同一套间距（`gap 12` / `pagePad 16`），文字只用三档字号（26/15-14/11-10）与两档字重，保证信息密度与呼吸感。
 
+
 ---
 
-## 4. 构建
+## 4. 登录与鉴权
+
+魔搭的登录走阿里 passport（密码 / 短信 / 扫码都在这套页面上），**没有对外开放的密码登录 API**：
+
+- `POST /api/v1/auth/loginRegister`、`/api/v1/auth/check` 等前端内部路径实测返回 **404**（不属于公开 API）
+- 未登录调用 `POST /api/v1/models`、`GET /api/v1/users/info` 返回 **401**
+
+所以 App 的实现方式是「**Web 内嵌登录 + Cookie 复用**」：
+
+1. `pages/Login.ets` 用 `Web({ src: 'https://www.modelscope.cn/login' })` 加载官方登录页，用户在自己熟悉的页面上完成登录（不经过任何中间人，App 不接触密码）
+2. 每 1.2s 用 `webview.WebCookieManager.fetchCookieSync('https://www.modelscope.cn')` 读取 WebView Cookie，仅当 Cookie 变化时校验（避免无谓请求）
+3. 拿 Cookie 调 `GET /api/v1/users/info`，返回 `UserName` 即登录成功；失败则回滚，不污染既有状态
+4. Cookie 与用户名存入 `preferences`，并同步到 `common/AuthHeader`（Http 与下载任务共用）
+5. 设置页实时显示登录状态，可一键退出（清 Cookie，不动手动填写的 Token）
+
+请求头选择顺序（`common/Http.ets`）：
+
+```
+显式 token → 本地 Access Token（Bearer） → 网页登录 Cookie
+```
+
+> 说明：Cookie 的有效期由服务端决定；接口返回 401 时 UI 会提示重新登录。由于没有可用测试账号，登录链路只验证到「未登录返回 401 / 登录页可达 / 编译通过」，实际账号的登录请你在真机上走一遍。
+
+---
+
+## 5. 构建
 
 ### 3.1 用 DevEco Studio 打开
 
@@ -126,7 +158,7 @@ hvigorw --mode module -p product=default -p module=entry@default assembleHap
 
 ---
 
-## 4. 目录结构
+## 6. 目录结构
 
 ```
 ModelHub/
@@ -146,6 +178,7 @@ ModelHub/
             ├── entryability/EntryAbility.ets   初始化 context / 配置 / 下载器
             ├── pages/Index.ets                 底部 4 Tab 容器
             ├── pages/RepoDetail.ets            仓库详情、文件树、批量下载
+            ├── pages/Login.ets                 魔搭登录（Web 组件 + Cookie 复用）
             ├── views/ModelsTab.ets             模型搜索 + 推荐
             ├── views/DatasetsTab.ets           数据集搜索 + 推荐
             ├── views/DownloadsTab.ets          下载队列、进度、暂停/重试
@@ -154,14 +187,15 @@ ModelHub/
             ├── service/DownloadManager.ets     并发队列 + request.downloadFile
             ├── service/Settings.ets            preferences 持久化（单例加载）
             ├── service/Store.ets               沙箱目录 / 容量统计
-            └── common/                         Design（视觉令牌）、Types、Constants、
-                                                Format、Http、Err、Logger、Recommended
+            ├── service/Auth.ets                登录态校验 / 登录 / 退出
+            └── common/                         Design（视觉令牌）、Types、Constants、Format、
+                                                Http、AuthHeader、Err、Logger、Recommended
 ```
 
 
 ---
 
-## 5. CI：GitHub Actions 构建 HAP
+## 7. CI：GitHub Actions 构建 HAP
 
 推送到 `main`、打 tag、发起 PR 或手动 `Run workflow` 都会触发 `.github/workflows/build-hap.yml`：
 
@@ -182,7 +216,7 @@ ModelHub/
 
 ---
 
-## 6. 使用流程
+## 8. 使用流程
 
 1. 打开 App，「模型」页默认展示推荐模型；点任意一项进入详情。
 2. 详情页浏览目录 → 勾选文件 → 「下载选中」；或直接「全部下载」（会提示文件数与总体积）。
@@ -192,10 +226,10 @@ ModelHub/
 
 ---
 
-## 7. 已知限制与注意
+## 9. 已知限制与注意
 
 - **不涉及推理**：只下载文件，不内置任何推理运行时（`.gguf`/`.safetensors` 只落盘）。
-- **模型搜索依赖登录令牌**：魔搭 `POST /api/v1/models` 需要登录；Token 在 `modelscope.cn` → 头像 → 访问令牌 生成。数据集搜索与所有下载均不需要。
+- **模型搜索依赖登录**：`POST /api/v1/models` 需要登录态（App 内 Web 登录或手动 Token 均可）。数据集搜索与公开仓库下载不需要登录。
 - **下载落在应用沙箱**：卸载应用会一起清空；如需导出到「文件管理」，可后续接 `@ohos.file.picker`（`DocumentViewPicker.save`）。当前版本未做导出，设置页可复制路径。
 - **体积提醒**：`PAI/COCO2017` 等数据集约 20GB，`stable-diffusion-v1-5` 的 `ckpt` 单个 4.2GB，务必确认存储与流量。
 - **并发上限受系统限制**：`request.downloadFile` 同时活动任务数有系统配额，默认并发 2 已足够稳定，不建议长期开 4。
@@ -203,7 +237,7 @@ ModelHub/
 
 ---
 
-## 8. 排错
+## 10. 排错
 
 | 现象 | 处理 |
 | --- | --- |
@@ -216,7 +250,7 @@ ModelHub/
 
 ---
 
-## 9. 参考
+## 11. 参考
 
 - 魔搭文档：<https://www.modelscope.cn/docs/home>
 - 模型仓库页：`https://www.modelscope.cn/models/{ns}/{name}`

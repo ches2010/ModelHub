@@ -18,11 +18,11 @@ export struct ModelsTab {
 
   aboutToAppear(): void {
     this.list = RECOMMENDED_MODELS;
-    this.hasToken = Settings.token.length > 0;
+    this.hasToken = Settings.loggedIn;
     const ctx: common.UIAbilityContext | undefined = AppStorage.get<common.UIAbilityContext>('appContext');
     if (ctx !== undefined) {
       Settings.load(ctx).then(() => {
-        this.hasToken = Settings.token.length > 0;
+        this.hasToken = Settings.loggedIn;
       }).catch((e: Error) => {
         this.tip = Err.text(e, '配置读取失败');
       });
@@ -58,7 +58,7 @@ export struct ModelsTab {
       return;
     }
     if (!this.hasToken) {
-      this.tip = '模型搜索需要 Access Token（到「设置」填写）。也可直接输入 命名空间/模型名，例如 Qwen/Qwen2.5-0.5B-Instruct';
+      this.tip = '模型搜索需要登录：到「设置」登录魔搭（或填写 Access Token）。也可直接输入 命名空间/模型名，例如 Qwen/Qwen2.5-0.5B-Instruct';
       return;
     }
     this.loading = true;

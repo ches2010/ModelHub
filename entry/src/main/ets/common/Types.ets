@@ -95,6 +95,14 @@ export interface RepoEntry {
   size: number;
 }
 
+export interface UserInfoData {
+  UserName?: string;
+  NickName?: string;
+  Avatar?: string;
+  Email?: string;
+  Id?: number;
+}
+
 export interface RepoParams {
   kind: string;
   namespace: string;

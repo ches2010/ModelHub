@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
-    "pages/RepoDetail"
+    "pages/RepoDetail",
+    "pages/Login"
   ]
 }

@@ -1,7 +1,7 @@
 import { Http } from '../common/Http';
 import { Const } from '../common/Constants';
 import { Log } from '../common/Logger';
-import { MsResponse, RepoInfo, RepoFile, FilesData, DatasetSearchItem, SearchHit } from '../common/Types';
+import { MsResponse, RepoInfo, RepoFile, FilesData, DatasetSearchItem, SearchHit, UserInfoData } from '../common/Types';
 
 /**
  * 魔搭（ModelScope）开放接口封装
@@ -19,6 +19,19 @@ import { MsResponse, RepoInfo, RepoFile, FilesData, DatasetSearchItem, SearchHit
  *   POST /api/v1/models                                      模型搜索（需 Authorization: Bearer <token>）
  */
 export class MsApi {
+  /**
+   * 当前登录用户（网页登录 Cookie 或 Token 均可用）
+   * 匿名访问返回 401，可作为登录态检测。
+   */
+  static async usersInfo(): Promise<UserInfoData> {
+    const text: string = await Http.get(Const.API_BASE + '/users/info', '');
+    const resp: MsResponse<UserInfoData> = JSON.parse(text) as MsResponse<UserInfoData>;
+    if (resp.Data === undefined) {
+      throw new Error(resp.Message !== undefined ? resp.Message : '未登录');
+    }
+    return resp.Data;
+  }
+
   /** 逐段编码路径，保留 '/' 分隔符 */
   static encodePath(path: string): string {
     const parts: string[] = path.split('/');

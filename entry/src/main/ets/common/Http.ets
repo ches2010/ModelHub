@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { Const } from './Constants';
 import { Err } from './Err';
+import { AuthHeader } from './AuthHeader';
 
 /**
  * 极简 HTTP 客户端：所有魔搭 JSON 接口都通过它访问
@@ -35,8 +36,12 @@ export class Http {
         'User-Agent': Const.UA,
         'Accept': 'application/json'
       };
-      if (token.length > 0) {
-        header['Authorization'] = 'Bearer ' + token;
+      // 优先使用显式传入的 token，其次网页登录 Cookie，最后是本地保存的 token
+      const explicit: string = token.length > 0 ? token : AuthHeader.token;
+      if (explicit.length > 0) {
+        header['Authorization'] = 'Bearer ' + explicit;
+      } else if (AuthHeader.cookie.length > 0) {
+        header['Cookie'] = AuthHeader.cookie;
       }
       const options: http.HttpRequestOptions = {
         method: method,

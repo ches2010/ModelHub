@@ -2,6 +2,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { Const } from '../common/Constants';
 import { Log } from '../common/Logger';
+import { AuthHeader } from '../common/AuthHeader';
 
 /**
  * 轻量配置存储（Access Token / 并发数 / 默认版本）
@@ -9,6 +10,8 @@ import { Log } from '../common/Logger';
 export class Settings {
   private static prefs: preferences.Preferences | undefined = undefined;
   private static tokenValue: string = '';
+  private static cookieValue: string = '';
+  private static userNameValue: string = '';
   private static concurrencyValue: number = 2;
   private static revisionValue: string = 'master';
   private static loaded: boolean = false;
@@ -30,8 +33,12 @@ export class Settings {
     try {
       Settings.prefs = await preferences.getPreferences(ctx, Const.PREF_NAME);
       Settings.tokenValue = Settings.readStr('token', '');
+      Settings.cookieValue = Settings.readStr('cookie', '');
+      Settings.userNameValue = Settings.readStr('userName', '');
       Settings.concurrencyValue = Settings.readNum('concurrency', 2);
       Settings.revisionValue = Settings.readStr('revision', 'master');
+      AuthHeader.token = Settings.tokenValue;
+      AuthHeader.cookie = Settings.cookieValue;
       Settings.loaded = true;
       Log.i('Settings', 'loaded, token=' + (Settings.tokenValue.length > 0 ? 'yes' : 'no'));
     } catch (e) {
@@ -41,6 +48,19 @@ export class Settings {
 
   static get token(): string {
     return Settings.tokenValue;
+  }
+
+  /** 网页登录得到的 Cookie */
+  static get cookie(): string {
+    return Settings.cookieValue;
+  }
+
+  static get userName(): string {
+    return Settings.userNameValue;
+  }
+
+  static get loggedIn(): boolean {
+    return Settings.cookieValue.length > 0 || Settings.tokenValue.length > 0;
   }
 
   static get concurrency(): number {
@@ -57,7 +77,28 @@ export class Settings {
 
   static async setToken(value: string): Promise<void> {
     Settings.tokenValue = value.trim();
+    AuthHeader.token = Settings.tokenValue;
     await Settings.put('token', Settings.tokenValue);
+  }
+
+  static async setAuthCookie(value: string): Promise<void> {
+    Settings.cookieValue = value;
+    AuthHeader.cookie = value;
+    await Settings.put('cookie', value);
+  }
+
+  static async setUserName(value: string): Promise<void> {
+    Settings.userNameValue = value;
+    await Settings.put('userName', value);
+  }
+
+  /** 清空网页登录态（不影响手动填写的 Token） */
+  static async clearLogin(): Promise<void> {
+    Settings.cookieValue = '';
+    Settings.userNameValue = '';
+    AuthHeader.cookie = '';
+    await Settings.put('cookie', '');
+    await Settings.put('userName', '');
   }
 
   static async setConcurrency(value: number): Promise<void> {

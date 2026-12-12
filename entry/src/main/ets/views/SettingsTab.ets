@@ -4,6 +4,7 @@ import { Fmt } from '../common/Format';
 import { Err } from '../common/Err';
 import { Settings } from '../service/Settings';
 import { Store } from '../service/Store';
+import { Auth } from '../service/Auth';
 import { DlMgr } from '../service/DownloadManager';
 
 @Component
@@ -15,6 +16,9 @@ export struct SettingsTab {
   @State saved: string = '';
   @State usedSize: number = 0;
   @State dirPath: string = '';
+  @State loggedIn: boolean = false;
+  @State accountName: string = '';
+  private accountTimer: number = -1;
 
   aboutToAppear(): void {
     this.token = Settings.token;
@@ -22,6 +26,10 @@ export struct SettingsTab {
     this.concurrency = Settings.concurrency;
     this.dirPath = Store.filesDir;
     this.usedSize = Store.totalSize();
+    this.syncAccount();
+    this.accountTimer = setInterval(() => {
+      this.syncAccount();
+    }, 2000);
     const ctx: common.UIAbilityContext | undefined = AppStorage.get<common.UIAbilityContext>('appContext');
     if (ctx !== undefined) {
       Settings.load(ctx).then(() => {
@@ -34,6 +42,34 @@ export struct SettingsTab {
         this.saved = Err.text(e, '配置读取失败');
       });
     }
+  }
+
+  aboutToDisappear(): void {
+    if (this.accountTimer >= 0) {
+      clearInterval(this.accountTimer);
+      this.accountTimer = -1;
+    }
+  }
+
+  private syncAccount(): void {
+    this.loggedIn = Settings.loggedIn;
+    this.accountName = Settings.userName;
+  }
+
+  private doLogin(): void {
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Login' }).catch((e: Error) => {
+      this.saved = Err.text(e, '无法打开登录页');
+    });
+  }
+
+  private async doLogout(): Promise<void> {
+    await Auth.logout();
+    this.loggedIn = false;
+    this.accountName = '';
+    this.saved = '已退出登录';
+    setTimeout(() => {
+      this.saved = '';
+    }, 1500);
   }
 
   private async save(): Promise<void> {
@@ -84,14 +120,75 @@ export struct SettingsTab {
         .width('100%')
         .padding({ top: 16, bottom: 18 })
 
+        // 账户
+        this.sectionTitle('账户', '魔搭登录', 0)
+        Row() {
+          Column() {
+            Text(this.accountName.length > 0 ? this.accountName.substring(0, 1).toUpperCase() : '?')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.loggedIn ? Tok.primary : Tok.muted)
+          }
+          .width(44)
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.loggedIn ? Tok.primarySoft : Tok.chip)
+          .borderRadius(22)
+
+          Column() {
+            Text(this.loggedIn ? this.accountName : '未登录')
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Tok.text)
+            Text(this.loggedIn ? '已登录魔搭 · 可搜索模型、访问私有仓库'
+              : '登录后可搜索模型、访问私有仓库')
+              .fontSize(10)
+              .fontColor(Tok.muted)
+              .margin({ top: 3 })
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          .margin({ left: 12 })
+
+          if (this.loggedIn) {
+            Text('退出')
+              .fontSize(11)
+              .fontColor(Tok.sub)
+              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+              .backgroundColor(Tok.chip)
+              .borderRadius(9)
+              .onClick(() => {
+                this.doLogout();
+              })
+          } else {
+            Button('登录')
+              .height(34)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(Tok.primary)
+              .fontColor('#FFFFFF')
+              .borderRadius(10)
+              .onClick(() => {
+                this.doLogin();
+              })
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .padding(16)
+        .backgroundColor(Tok.card)
+        .borderRadius(Tok.rCard)
+        .shadow({ radius: 18, color: '#0B12200E', offsetX: 0, offsetY: 6 })
+
         // 访问令牌
-        this.sectionTitle('访问令牌', '可选', 0)
+        this.sectionTitle('访问令牌', '可选 · 与网页登录二选一', 18)
         Column() {
-          Text('模型搜索需要登录令牌')
+          Text('手动 Access Token')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(Tok.text)
-          Text('到 modelscope.cn → 头像 → 访问令牌 生成后粘贴。数据集搜索与全部下载均不需要令牌。')
+          Text('不想在 App 内登录时，可到 modelscope.cn → 头像 → 访问令牌 生成后粘贴；Token 优先于网页登录。数据集搜索与公开仓库下载都不需要。')
             .fontSize(10)
             .fontColor(Tok.muted)
             .lineHeight(16)

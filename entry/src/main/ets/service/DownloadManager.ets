@@ -5,6 +5,7 @@ import { Log } from '../common/Logger';
 import { Fmt } from '../common/Format';
 import { Store } from './Store';
 import { Err } from '../common/Err';
+import { AuthHeader } from '../common/AuthHeader';
 
 /**
  * 单个下载项
@@ -137,6 +138,11 @@ export class DlMgr {
     try {
       Store.ensureParent(item.savePath);
       const header: Record<string, string> = { 'User-Agent': Const.UA };
+      if (AuthHeader.token.length > 0) {
+        header['Authorization'] = 'Bearer ' + AuthHeader.token;
+      } else if (AuthHeader.cookie.length > 0) {
+        header['Cookie'] = AuthHeader.cookie;
+      }
       const config: request.DownloadConfig = {
         url: item.url,
         header: header,

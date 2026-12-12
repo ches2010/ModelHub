@@ -14,6 +14,9 @@ errors = []
 
 
 def strip_comments(src: str) -> str:
+    """去注释前先抹掉字符串字面量，避免 URL 里的 // 被误判为注释。"""
+    src = re.sub(r"'(?:\\.|[^'\\])*'", "''", src)
+    src = re.sub(r'"(?:\\.|[^"\\])*"', '""', src)
     src = re.sub(r"//.*", "", src)
     return re.sub(r"/\*.*?\*/", "", src, flags=re.S)
 
