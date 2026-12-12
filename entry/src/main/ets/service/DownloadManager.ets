@@ -166,13 +166,22 @@ export class DlMgr {
       });
       task.on('complete', () => {
         if (custom) {
-          if (!Store.publish(workPath, item.savePath)) {
-            item.state = 'failed';
-            item.error = '已下载到缓存，复制到目标目录失败：' + Store.lastError();
-            Log.e('DlMgr', 'publish failed ' + item.filePath);
+          // 大文件搬运不能阻塞下载回调，异步复制完成后再落状态
+          Store.publishAsync(workPath, item.savePath).then((ok: boolean) => {
+            if (ok) {
+              item.state = 'done';
+              if (item.size > 0) {
+                item.received = item.size;
+              }
+              Log.i('DlMgr', 'complete ' + item.filePath);
+            } else {
+              item.state = 'failed';
+              item.error = '已下载到缓存，复制到目标目录失败：' + Store.lastError();
+              Log.e('DlMgr', 'publish failed ' + item.filePath);
+            }
             DlMgr.finish(item);
-            return;
-          }
+          });
+          return;
         }
         item.state = 'done';
         if (item.size > 0) {

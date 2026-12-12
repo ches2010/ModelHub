@@ -12,6 +12,7 @@ struct Files {
   @State path: string = '';
   @State items: string[] = [];
   @State tip: string = '';
+  @State exporting: string = '';
   @State rootLabel: string = '';
   private root: string = '';
 
@@ -45,13 +46,20 @@ struct Files {
   }
 
   private async exportItem(name: string): Promise<void> {
+    if (this.exporting.length > 0) {
+      return;
+    }
     const full: string = this.currentDir() + '/' + name;
+    const size: number = Store.fileSize(full);
+    this.exporting = name;
+    this.tip = '正在导出 ' + name + '（' + Fmt.size(size) + '），大文件请耐心等待…';
     try {
       const ok: boolean = await Store.exportFile(full, name);
-      this.tip = ok ? '已导出：' + name : '已取消导出';
+      this.tip = ok ? '已导出 ' + name + '（' + Fmt.size(size) + '）' : '已取消导出';
     } catch (e) {
-      this.tip = Err.text(e, '导出失败');
+      this.tip = '导出失败：' + Err.text(e, '未知错误');
     }
+    this.exporting = '';
   }
 
   private deleteItem(name: string): void {
@@ -173,11 +181,11 @@ struct Files {
       .margin({ left: 10 })
 
       if (!Store.isDir(this.currentDir() + '/' + name)) {
-        Text('导出')
+        Text(this.exporting === name ? '导出中' : '导出')
           .fontSize(10)
-          .fontColor(Tok.primary)
+          .fontColor(this.exporting.length > 0 ? Tok.muted : Tok.primary)
           .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-          .backgroundColor(Tok.primarySoft)
+          .backgroundColor(this.exporting.length > 0 ? Tok.chip : Tok.primarySoft)
           .borderRadius(8)
           .onClick(() => {
             this.exportItem(name);

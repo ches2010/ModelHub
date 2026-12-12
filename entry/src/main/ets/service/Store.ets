@@ -113,11 +113,37 @@ export class Store {
     }
   }
 
+  /**
+   * 用文件描述符复制：
+   * 直接 copyFileSync(path, uri) 在 URI 目标 + 大文件下会失败（目标被创建但内容为空），
+   * 这里统一 open 成 fd 再复制，并对结果做完整性校验。
+   */
+  private static async copyAsync(srcPath: string, destPath: string): Promise<void> {
+    const src: fs.File = fs.openSync(srcPath, fs.OpenMode.READ_ONLY);
+    let dst: fs.File | undefined = undefined;
+    try {
+      dst = fs.openSync(destPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      await fs.copyFile(src.fd, dst.fd);
+    } finally {
+      if (dst !== undefined) {
+        fs.closeSync(dst);
+      }
+      fs.closeSync(src);
+    }
+  }
+
   /** 把缓存里的临时文件搬到最终位置（custom 模式） */
-  static publish(src: string, dest: string): boolean {
+  static async publishAsync(src: string, dest: string): Promise<boolean> {
     try {
       Store.ensureParent(dest);
-      fs.copyFileSync(src, dest);
+      const expect: number = Store.fileSize(src);
+      await Store.copyAsync(src, dest);
+      const written: number = Store.fileSize(dest);
+      if (expect > 0 && written !== expect) {
+        Store.lastErrorText = '复制不完整（' + written.toString() + '/' + expect.toString() + ' 字节）';
+        Log.e('Store', 'publish incomplete: ' + Store.lastErrorText);
+        return false;
+      }
       if (Store.exists(src)) {
         fs.unlinkSync(src);
       }
@@ -161,8 +187,12 @@ export class Store {
   static async exportFile(srcPath: string, fileName: string): Promise<boolean> {
     const ctx: common.UIAbilityContext | undefined = Store.ctx;
     if (ctx === undefined) {
-      return false;
+      throw new Error('应用上下文未就绪');
     }
+    if (!Store.exists(srcPath)) {
+      throw new Error('源文件不存在，可能已被移动或删除');
+    }
+    const expect: number = Store.fileSize(srcPath);
     const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
     options.newFileNames = [fileName];
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
@@ -170,8 +200,28 @@ export class Store {
     if (uris.length === 0) {
       return false;
     }
-    fs.copyFileSync(srcPath, uris[0]);
-    return true;
+    const destUri: string = uris[0];
+    try {
+      await Store.copyAsync(srcPath, destUri);
+      const written: number = Store.fileSize(destUri);
+      if (expect > 0 && written !== expect) {
+        throw new Error('写入不完整（' + written.toString() + '/' + expect.toString() + ' 字节）');
+      }
+      Log.i('Store', 'export ok: ' + fileName + ' ' + written.toString());
+      return true;
+    } catch (e) {
+      Store.lastErrorText = Err.text(e, '导出失败');
+      Log.e('Store', 'export failed: ' + Store.lastErrorText);
+      // 清掉保存面板留下的空文件，避免用户看到 0 B 的残骸
+      try {
+        if (Store.fileSize(destUri) === 0) {
+          fs.unlinkSync(destUri);
+        }
+      } catch (e2) {
+        Log.w('Store', 'cleanup empty export failed');
+      }
+      throw new Error(Store.lastErrorText);
+    }
   }
 
   static listRepos(kind: string): string[] {
