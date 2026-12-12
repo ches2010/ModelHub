@@ -2,9 +2,9 @@
 
 [![build-hap](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml)
 [![lint](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml)
-[![release](https://img.shields.io/badge/HAP-v1.2.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
+[![release](https://img.shields.io/badge/HAP-v1.2.1%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
 
-> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.2.0/ModelHub-debug-unsigned.hap)（580 KB，未签名；用你自己的调试证书签名后可侧载安装）
+> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.2.1/ModelHub-debug-unsigned.hap)（588 KB，未签名；用你自己的调试证书签名后可侧载安装）
 
 一个原生 HarmonyOS（ArkTS / ArkUI，Stage 模型）应用：从**魔搭 ModelScope** 浏览并下载**模型**与**数据集**文件到应用沙箱。
 
