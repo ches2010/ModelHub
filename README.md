@@ -2,16 +2,16 @@
 
 [![build-hap](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml)
 [![lint](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml)
-[![release](https://img.shields.io/badge/HAP-v1.0.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
+[![release](https://img.shields.io/badge/HAP-v1.1.0%20unsigned-5B4BFF)](https://github.com/ches2010/ModelHub/releases/latest)
 
-> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.0.0/ModelHub-debug-unsigned.hap)（465 KB，未签名；用你自己的调试证书签名后可侧载安装）
+> 已构建产物：[`ModelHub-debug-unsigned.hap`](https://github.com/ches2010/ModelHub/releases/download/v1.1.0/ModelHub-debug-unsigned.hap)（514 KB，未签名；用你自己的调试证书签名后可侧载安装）
 
 一个原生 HarmonyOS（ArkTS / ArkUI，Stage 模型）应用：从**魔搭 ModelScope** 浏览并下载**模型**与**数据集**文件到应用沙箱。
 
 - 包名：`com.modelhub.downloader`
 - 语言/框架：ArkTS + ArkUI 声明式（ArkUI V1 状态管理，兼容性好）
 - 权限：仅 `ohos.permission.INTERNET`
-- 代码规模：19 个 `.ets` 文件、约 3100 行
+- 代码规模：22 个 `.ets` 文件、约 3500 行
 - CI：GitHub Actions 拉取 HarmonyOS 命令行工具链，直接产出 HAP artifact
 
 ---
