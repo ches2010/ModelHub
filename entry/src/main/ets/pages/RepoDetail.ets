@@ -1,4 +1,4 @@
-import { router, promptAction } from '@kit.ArkUI';
+import { promptAction } from '@kit.ArkUI';
 import { Const } from '../common/Constants';
 import { Tok } from '../common/Design';
 import { Err } from '../common/Err';
@@ -34,7 +34,7 @@ struct RepoDetail {
   private revision: string = 'master';
 
   aboutToAppear(): void {
-    const raw: Object | undefined = router.getParams() as Object | undefined;
+    const raw: Object | undefined = this.getUIContext().getRouter().getParams() as Object | undefined;
     if (raw !== undefined) {
       const params: RepoParams = raw as RepoParams;
       this.kind = params.kind;
@@ -225,7 +225,7 @@ struct RepoDetail {
 
   private goUp(): void {
     if (this.crumb.length === 0) {
-      router.back();
+      this.getUIContext().getRouter().back();
       return;
     }
     const idx: number = this.crumb.lastIndexOf('/');
@@ -273,7 +273,7 @@ struct RepoDetail {
 
   private confirmAll(): void {
     const sizeText: string = this.allSize > 0 ? Fmt.size(this.allSize) : '未知';
-    promptAction.showDialog({
+    this.getUIContext().getPromptAction().showDialog({
       title: '下载整个仓库',
       message: '共 ' + this.allCount.toString() + ' 个文件，合计约 ' + sizeText + '。\n加入队列后按并发数依次下载，是否继续？',
       buttons: [

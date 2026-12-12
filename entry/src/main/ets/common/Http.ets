@@ -47,7 +47,7 @@ export class Http {
         connectTimeout: 20000,
         readTimeout: 60000
       };
-      const resp: http.HttpRequestResult = await client.request(url, options);
+      const resp: http.HttpResponse = await client.request(url, options);
       const text: string = resp.result as string;
       if (resp.responseCode === 401 || resp.responseCode === 403) {
         throw new Error('需要登录令牌（HTTP ' + resp.responseCode.toString() + '）：到「设置」填写魔搭 Access Token');

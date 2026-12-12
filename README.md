@@ -1,11 +1,15 @@
 # 魔搭下载（ModelHub · HarmonyOS HAP）
 
+[![build-hap](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/build-hap.yml)
+[![lint](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml/badge.svg)](https://github.com/ches2010/ModelHub/actions/workflows/lint.yml)
+
 一个原生 HarmonyOS（ArkTS / ArkUI，Stage 模型）应用：从**魔搭 ModelScope** 浏览并下载**模型**与**数据集**文件到应用沙箱。
 
 - 包名：`com.modelhub.downloader`
 - 语言/框架：ArkTS + ArkUI 声明式（ArkUI V1 状态管理，兼容性好）
 - 权限：仅 `ohos.permission.INTERNET`
-- 代码规模：18 个 `.ets` 文件、约 2700 行
+- 代码规模：19 个 `.ets` 文件、约 3100 行
+- CI：GitHub Actions 拉取 HarmonyOS 命令行工具链，直接产出 HAP artifact
 
 ---
 
@@ -60,9 +64,36 @@
 - 数据集：`<filesDir>/datasets/<命名空间>__<仓库名>/<仓库内路径>`
 - 设置页显示已占用空间与完整路径，可长按复制
 
+
 ---
 
-## 3. 构建
+## 3. 视觉系统
+
+界面按「一块深空紫渐变 + 浅雾灰画布 + 浮起白卡」的层次组织，所有颜色与几何都收敛到 `entry/src/main/ets/common/Design.ets` 的 `Tok`：
+
+| 令牌 | 值 | 用途 |
+| --- | --- | --- |
+| `primary` / `heroFrom`→`heroTo` | `#5B4BFF` / `#5B4BFF`→`#9C6BFF` | 品牌主色、头部渐变 |
+| `accent` | `#00B39B` | 数据集主题（与模型页形成语义区分） |
+| `bg` / `card` / `line` | `#F5F6FA` / `#FFFFFF` / `#EDEFF5` | 画布、卡片、分隔 |
+| `text` / `sub` / `muted` | `#0F1222` / `#5D6472` / `#9BA2B0` | 三级文字层次 |
+| `ok` / `warn` / `err` + `*Soft` | `#12B76A` / `#F79009` / `#F04438` | 状态语义色与浅底 |
+| 圆角 | `rHero 26` / `rCard 20` / `rInner 14` / `rChip 8` | 统一曲率节奏 |
+
+设计要点：
+
+- **渐变 hero**：模型/数据集页顶部是一张 `155°` 渐变卡片（左右各 16vp 边距、26vp 圆角），搜索框用近白底嵌在渐变里，形成清晰的输入焦点。
+- **卡片浮动**：列表项 `20vp` 圆角 + `radius 18 / y-offset 6` 的极淡阴影，左侧 3vp 竖向色条区分条目类型，右侧用 `›` 提示可进入。
+- **文件徽标**：详情页每个文件用「扩展名前 3 位」的方块徽标（目录为 `DIR`），比图标字体更稳、也更有工具感。
+- **底部导航**：胶囊式选中态（`primarySoft` 底 + 主色文字 + 5vp 圆点），白底上圆角 22 与投影，让内容区像一张纸浮在导航上。
+- **状态语义**：下载状态用 `ok/warn/err/primary` 四色 + 浅底 chip，进度条颜色跟随状态，扫一眼即可判断。
+- **空状态**：同心圆几何（无字体依赖）替代插画，避免 emoji/图标字体在部分设备缺字。
+
+所有页面共用同一套间距（`gap 12` / `pagePad 16`），文字只用三档字号（26/15-14/11-10）与两档字重，保证信息密度与呼吸感。
+
+---
+
+## 4. 构建
 
 ### 3.1 用 DevEco Studio 打开
 
@@ -100,6 +131,8 @@ ModelHub/
 ├── build-profile.json5             产物与 SDK 配置（含签名占位）
 ├── hvigorfile.ts / oh-package.json5
 ├── hvigor/hvigor-config.json5
+├── .github/workflows/                build-hap.yml / lint.yml
+├── tools/                            probe_api.py / check_sources.py / check_configs.py
 └── entry/
     ├── build-profile.json5
     ├── obfuscation-rules.txt
@@ -116,14 +149,36 @@ ModelHub/
             ├── views/SettingsTab.ets           Token、并发、存储
             ├── api/MsApi.ets                   魔搭接口封装（全部端点集中在此）
             ├── service/DownloadManager.ets     并发队列 + request.downloadFile
-            ├── service/Settings.ets            preferences 持久化
-            ├── service/Store.ets               沙箱目录/容量
-            └── common/                         类型、常量、格式化、HTTP、异常、推荐清单
+            ├── service/Settings.ets            preferences 持久化（单例加载）
+            ├── service/Store.ets               沙箱目录 / 容量统计
+            └── common/                         Design（视觉令牌）、Types、Constants、
+                                                Format、Http、Err、Logger、Recommended
 ```
+
 
 ---
 
-## 5. 使用流程
+## 5. CI：GitHub Actions 构建 HAP
+
+推送到 `main`、打 tag、发起 PR 或手动 `Run workflow` 都会触发 `.github/workflows/build-hap.yml`：
+
+1. `actions/setup-node` + `actions/setup-java`（Node 20 / JDK 17）
+2. [`ErBWs/setup-ohos`](https://github.com/ErBWs/setup-ohos) 拉取 HarmonyOS 官方命令行工具（含 `hvigorw`、`ohpm`、SDK），默认 SDK tag `6.0.0.858`（API 20），并开启 SDK 缓存
+3. `ohpm install --all`（工程无三方依赖，失败不阻断）
+4. `hvigorw --mode module -p product=default -p buildMode=debug assembleHap --no-daemon`
+5. 上传 `**/build/**/*.hap` 为 artifact（保留 30 天），失败时额外收集构建日志
+
+用法：
+
+- 仓库页 → **Actions** → `build-hap` → 选最新一次运行 → 底部 **Artifacts** 下载 `hap-debug-*`
+- 换 SDK：`Run workflow` 时填 `sdk_version`（如 `6.1.1.280`），或改 workflow 里的默认值
+- 需要签名产物时，在仓库 Secrets 配置证书后追加一个签名步骤（`hap-sign-tool.jar` 在 SDK 的 `toolchains/lib` 下），当前默认产出 **unsigned HAP**
+
+`lint.yml` 是不依赖 SDK 的快速护栏：`tools/check_sources.py`（括号 / 相对 import / 设计令牌）与 `tools/check_configs.py`（json5 可解析、INTERNET 权限、main_pages 指向的页面存在）。
+
+---
+
+## 6. 使用流程
 
 1. 打开 App，「模型」页默认展示推荐模型；点任意一项进入详情。
 2. 详情页浏览目录 → 勾选文件 → 「下载选中」；或直接「全部下载」（会提示文件数与总体积）。
@@ -133,7 +188,7 @@ ModelHub/
 
 ---
 
-## 6. 已知限制与注意
+## 7. 已知限制与注意
 
 - **不涉及推理**：只下载文件，不内置任何推理运行时（`.gguf`/`.safetensors` 只落盘）。
 - **模型搜索依赖登录令牌**：魔搭 `POST /api/v1/models` 需要登录；Token 在 `modelscope.cn` → 头像 → 访问令牌 生成。数据集搜索与所有下载均不需要。
@@ -144,7 +199,7 @@ ModelHub/
 
 ---
 
-## 7. 排错
+## 8. 排错
 
 | 现象 | 处理 |
 | --- | --- |
@@ -157,7 +212,7 @@ ModelHub/
 
 ---
 
-## 8. 参考
+## 9. 参考
 
 - 魔搭文档：<https://www.modelscope.cn/docs/home>
 - 模型仓库页：`https://www.modelscope.cn/models/{ns}/{name}`

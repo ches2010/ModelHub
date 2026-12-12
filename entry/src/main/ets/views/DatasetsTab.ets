@@ -1,4 +1,3 @@
-import { router } from '@kit.ArkUI';
 import { RepoSummary, SearchHit, RepoParams } from '../common/Types';
 import { RECOMMENDED_DATASETS } from '../common/Recommended';
 import { Tok } from '../common/Design';
@@ -30,7 +29,9 @@ export struct DatasetsTab {
       namespace: id.substring(0, idx),
       name: id.substring(idx + 1)
     };
-    router.pushUrl({ url: 'pages/RepoDetail', params: params });
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/RepoDetail', params: params }).catch((e: Error) => {
+      this.tip = Err.text(e, '页面跳转失败');
+    });
   }
 
   private async doSearch(): Promise<void> {
