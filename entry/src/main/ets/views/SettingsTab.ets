@@ -1,4 +1,4 @@
-import { common } from '@kit.AbilityKit';
+import { common, bundleManager } from '@kit.AbilityKit';
 import { Tok } from '../common/Design';
 import { Fmt } from '../common/Format';
 import { Err } from '../common/Err';
@@ -15,20 +15,33 @@ export struct SettingsTab {
   @State showToken: boolean = false;
   @State saved: string = '';
   @State usedSize: number = 0;
-  @State dirPath: string = '';
   @State loggedIn: boolean = false;
   @State accountName: string = '';
+  @State versionText: string = '';
+  @State storeLabel: string = '';
+  @State storePath: string = '';
   private accountTimer: number = -1;
 
   aboutToAppear(): void {
     this.token = Settings.token;
     this.revision = Settings.revision;
     this.concurrency = Settings.concurrency;
-    this.dirPath = Store.filesDir;
-    this.usedSize = Store.totalSize();
+    this.refreshStore();
     this.syncAccount();
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      this.versionText = 'v' + info.versionName + ' · ' + info.versionCode.toString();
+    } catch (e) {
+      this.versionText = '';
+    }
     this.accountTimer = setInterval(() => {
       this.syncAccount();
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      this.versionText = 'v' + info.versionName + ' · ' + info.versionCode.toString();
+    } catch (e) {
+      this.versionText = '';
+    }
     }, 2000);
     const ctx: common.UIAbilityContext | undefined = AppStorage.get<common.UIAbilityContext>('appContext');
     if (ctx !== undefined) {
@@ -37,7 +50,7 @@ export struct SettingsTab {
         this.revision = Settings.revision;
         this.concurrency = Settings.concurrency;
         DlMgr.maxConcurrent = this.concurrency;
-        this.usedSize = Store.totalSize();
+        this.refreshStore();
       }).catch((e: Error) => {
         this.saved = Err.text(e, '配置读取失败');
       });
@@ -49,6 +62,40 @@ export struct SettingsTab {
       clearInterval(this.accountTimer);
       this.accountTimer = -1;
     }
+  }
+
+  private refreshStore(): void {
+    this.storeLabel = Store.rootLabel();
+    this.storePath = Store.rootPath();
+    this.usedSize = Store.totalSize();
+  }
+
+  private async pickDir(): Promise<void> {
+    try {
+      const uri: string = await Store.pickDirectory();
+      if (uri.length === 0) {
+        return;
+      }
+      await Settings.setStorage(uri);
+      this.refreshStore();
+      this.saved = '下载位置已切换';
+      setTimeout(() => {
+        this.saved = '';
+      }, 1600);
+    } catch (e) {
+      this.saved = Err.text(e, '选择目录失败');
+    }
+  }
+
+  private async resetDir(): Promise<void> {
+    await Settings.setStorage('');
+    this.refreshStore();
+  }
+
+  private openFiles(): void {
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Files' }).catch((e: Error) => {
+      this.saved = Err.text(e, '无法打开文件页');
+    });
   }
 
   private syncAccount(): void {
@@ -279,9 +326,62 @@ export struct SettingsTab {
         .borderRadius(Tok.rCard)
         .shadow({ radius: 18, color: '#0B12200E', offsetX: 0, offsetY: 6 })
 
-        // 存储
-        this.sectionTitle('本地存储', '', 18)
+        // 下载位置
+        this.sectionTitle('下载位置', '可更改', 18)
         Column() {
+          Row() {
+            Column() {
+              Text(this.storeLabel)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(Tok.text)
+              Text(this.storePath)
+                .fontSize(9)
+                .fontColor(Tok.muted)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .margin({ top: 3 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Text('更改')
+              .fontSize(11)
+              .fontColor(Tok.primary)
+              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+              .backgroundColor(Tok.primarySoft)
+              .borderRadius(9)
+              .onClick(() => {
+                this.pickDir();
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          if (Store.isCustom()) {
+            Row() {
+              Text('公共目录授权在应用重启后可能失效，失效时重新选择即可。')
+                .fontSize(9)
+                .fontColor(Tok.muted)
+                .layoutWeight(1)
+                .lineHeight(14)
+              Text('恢复默认')
+                .fontSize(10)
+                .fontColor(Tok.sub)
+                .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                .backgroundColor(Tok.chip)
+                .borderRadius(8)
+                .onClick(() => {
+                  this.resetDir();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 10 })
+          }
+
+          Column().width('100%').height(1).backgroundColor(Tok.line).margin({ top: 12, bottom: 12 })
+
           Row() {
             Text('已占用')
               .fontSize(12)
@@ -294,21 +394,27 @@ export struct SettingsTab {
           }
           .width('100%')
 
-          Text(this.dirPath)
-            .fontSize(9)
-            .fontColor(Tok.sub)
-            .backgroundColor(Tok.chip)
-            .borderRadius(9)
-            .padding(9)
-            .width('100%')
-            .margin({ top: 10 })
-            .copyOption(CopyOptions.LocalDevice)
+          Row() {
+            Text('查看已下载文件')
+              .fontSize(11)
+              .fontColor(Tok.primary)
+              .layoutWeight(1)
+            Text('›')
+              .fontSize(15)
+              .fontColor(Tok.muted)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ top: 10, bottom: 6 })
+          .onClick(() => {
+            this.openFiles();
+          })
 
-          Text('模型 → models/，数据集 → datasets/，子目录为「命名空间__仓库名」。')
-            .fontSize(10)
+          Text('私有目录卸载即清理，文件管理器不可见；公共目录（如「下载」）可直接在文件管理器浏览。')
+            .fontSize(9)
             .fontColor(Tok.muted)
-            .lineHeight(15)
-            .margin({ top: 8 })
+            .lineHeight(14)
+            .margin({ top: 6 })
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%')
@@ -320,7 +426,7 @@ export struct SettingsTab {
         // 关于
         this.sectionTitle('关于', '', 18)
         Column() {
-          Text('ModelHub · 1.0.0')
+          Text(this.versionText.length > 0 ? 'ModelHub · ' + this.versionText : 'ModelHub')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(Tok.text)

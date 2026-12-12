@@ -95,6 +95,28 @@ export interface RepoEntry {
   size: number;
 }
 
+export interface ModelBrief {
+  Path?: string;
+  Name?: string;
+  ChineseName?: string;
+  Description?: string;
+  Downloads?: number;
+  License?: string;
+  StorageSize?: number;
+  Size?: number;
+  LastUpdatedTime?: number;
+}
+
+export interface ModelSearchResult {
+  Model?: ModelSearchPage;
+  FiledAgg?: Object;
+}
+
+export interface ModelSearchPage {
+  Models?: ModelBrief[];
+  TotalCount?: number;
+}
+
 export interface UserInfoData {
   UserName?: string;
   NickName?: string;

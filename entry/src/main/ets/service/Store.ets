@@ -1,26 +1,74 @@
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { fileIo as fs, picker, fileShare } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { Log } from '../common/Logger';
+import { Err } from '../common/Err';
+import { Settings } from './Settings';
 
 /**
- * 沙箱文件管理：models/ 与 datasets/ 两个根目录
+ * 下载存储层
+ *
+ * 两种落盘位置：
+ *  - private（默认）：应用私有目录 filesDir，无需额外授权，卸载即清理
+ *  - custom：用户通过目录选择器授权的公共目录（如「下载」），文件管理器可直接浏览
+ *
+ * 注意：系统下载服务只能写沙箱，所以 custom 模式先落到 cacheDir/pending，
+ * 完成后复制到目标目录再删除临时文件。
  */
 export class Store {
   static filesDir: string = '';
+  static cacheDir: string = '';
+  private static ctx: common.UIAbilityContext | undefined = undefined;
+  private static lastErrorText: string = '';
 
   static init(ctx: common.UIAbilityContext): void {
+    Store.ctx = ctx;
     Store.filesDir = ctx.filesDir;
+    Store.cacheDir = ctx.cacheDir;
     Store.ensureDir(Store.filesDir + '/models');
     Store.ensureDir(Store.filesDir + '/datasets');
+    Store.ensureDir(Store.cacheDir + '/pending');
+  }
+
+  static lastError(): string {
+    return Store.lastErrorText;
+  }
+
+  static isCustom(): boolean {
+    return Settings.usesCustomStorage;
+  }
+
+  static rootPath(): string {
+    return Store.isCustom() ? Settings.storageUri : Store.filesDir;
+  }
+
+  static rootLabel(): string {
+    if (Store.isCustom()) {
+      return '公共目录';
+    }
+    return '应用私有目录';
   }
 
   static repoDir(kind: string, ns: string, name: string): string {
     const sub: string = kind === 'dataset' ? 'datasets' : 'models';
-    return Store.filesDir + '/' + sub + '/' + ns + '__' + name;
+    return Store.rootPath() + '/' + sub + '/' + ns + '__' + name;
   }
 
   static targetPath(kind: string, ns: string, name: string, filePath: string): string {
     return Store.repoDir(kind, ns, name) + '/' + filePath;
+  }
+
+  /** 下载中转路径（custom 模式使用） */
+  static workPath(itemId: string): string {
+    let safe: string = '';
+    for (let i = 0; i < itemId.length; i++) {
+      const c: string = itemId.charAt(i);
+      safe += (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || c === '.' || c === '_' || c === '-' ? c : '_';
+    }
+    if (safe.length > 80) {
+      safe = safe.substring(safe.length - 80);
+    }
+    return Store.cacheDir + '/pending/' + safe + '.part';
   }
 
   static ensureDir(dir: string): void {
@@ -29,7 +77,8 @@ export class Store {
         fs.mkdirSync(dir, true);
       }
     } catch (e) {
-      Log.e('Store', 'mkdir failed: ' + dir);
+      Store.lastErrorText = Err.text(e, '创建目录失败');
+      Log.e('Store', 'mkdir failed: ' + dir + ' ' + Store.lastErrorText);
     }
   }
 
@@ -48,13 +97,119 @@ export class Store {
     }
   }
 
+  static isDir(path: string): boolean {
+    try {
+      return fs.statSync(path).isDirectory();
+    } catch (e) {
+      return false;
+    }
+  }
+
   static fileSize(path: string): number {
     try {
-      const st: fs.Stat = fs.statSync(path);
-      return st.size;
+      return fs.statSync(path).size;
     } catch (e) {
       return 0;
     }
+  }
+
+  /** 把缓存里的临时文件搬到最终位置（custom 模式） */
+  static publish(src: string, dest: string): boolean {
+    try {
+      Store.ensureParent(dest);
+      fs.copyFileSync(src, dest);
+      if (Store.exists(src)) {
+        fs.unlinkSync(src);
+      }
+      return true;
+    } catch (e) {
+      Store.lastErrorText = Err.text(e, '复制到目标目录失败');
+      Log.e('Store', 'publish failed: ' + Store.lastErrorText);
+      return false;
+    }
+  }
+
+  /** 让用户选一个目录，返回授权后的 URI（持久授权失败时仅本次会话有效） */
+  static async pickDirectory(): Promise<string> {
+    const ctx: common.UIAbilityContext | undefined = Store.ctx;
+    if (ctx === undefined) {
+      throw new Error('应用上下文未就绪');
+    }
+    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    options.maxSelectNumber = 1;
+    options.selectMode = picker.DocumentSelectMode.FOLDER;
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    const uris: string[] = await documentPicker.select(options);
+    if (uris.length === 0) {
+      return '';
+    }
+    const uri: string = uris[0];
+    try {
+      const policy: fileShare.PolicyInfo = {
+        uri: uri,
+        operationMode: fileShare.OperationMode.READ_WRITE
+      };
+      await fileShare.persistPermission([policy]);
+      Log.i('Store', 'persist permission ok');
+    } catch (e) {
+      Log.w('Store', 'persist permission failed: ' + Err.text(e, ''));
+    }
+    return uri;
+  }
+
+  /** 通过系统保存面板导出单个文件（落到「下载」等用户可见目录） */
+  static async exportFile(srcPath: string, fileName: string): Promise<boolean> {
+    const ctx: common.UIAbilityContext | undefined = Store.ctx;
+    if (ctx === undefined) {
+      return false;
+    }
+    const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    options.newFileNames = [fileName];
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    const uris: string[] = await documentPicker.save(options);
+    if (uris.length === 0) {
+      return false;
+    }
+    fs.copyFileSync(srcPath, uris[0]);
+    return true;
+  }
+
+  static listRepos(kind: string): string[] {
+    const sub: string = kind === 'dataset' ? 'datasets' : 'models';
+    const dir: string = Store.rootPath() + '/' + sub;
+    const out: string[] = [];
+    try {
+      if (!Store.exists(dir)) {
+        return out;
+      }
+      const names: string[] = fs.listFileSync(dir);
+      for (let i = 0; i < names.length; i++) {
+        if (Store.isDir(dir + '/' + names[i])) {
+          out.push(names[i]);
+        }
+      }
+    } catch (e) {
+      Log.w('Store', 'listRepos failed: ' + Err.text(e, ''));
+    }
+    out.sort((a: string, b: string) => a < b ? -1 : (a > b ? 1 : 0));
+    return out;
+  }
+
+  static listFiles(dir: string, limit: number): string[] {
+    const out: string[] = [];
+    try {
+      if (!Store.exists(dir)) {
+        return out;
+      }
+      const names: string[] = fs.listFileSync(dir);
+      for (let i = 0; i < names.length && out.length < limit; i++) {
+        out.push(names[i]);
+      }
+    } catch (e) {
+      Log.w('Store', 'listFiles failed: ' + Err.text(e, ''));
+    }
+    out.sort((a: string, b: string) => a < b ? -1 : (a > b ? 1 : 0));
+    return out;
   }
 
   static dirSize(dir: string, depth: number, budget: number[]): number {
@@ -87,9 +242,30 @@ export class Store {
     return total;
   }
 
-  /** 最多统计 20000 个条目，超过则返回已统计部分，避免大仓库拖死 UI */
   static totalSize(): number {
-    return Store.dirSize(Store.filesDir + '/models', 0, [20000])
-      + Store.dirSize(Store.filesDir + '/datasets', 0, [20000]);
+    const base: string = Store.rootPath();
+    return Store.dirSize(base + '/models', 0, [20000])
+      + Store.dirSize(base + '/datasets', 0, [20000]);
+  }
+
+  static deleteTree(path: string): boolean {
+    try {
+      if (!Store.exists(path)) {
+        return true;
+      }
+      if (Store.isDir(path)) {
+        const names: string[] = fs.listFileSync(path);
+        for (let i = 0; i < names.length; i++) {
+          Store.deleteTree(path + '/' + names[i]);
+        }
+        fs.rmdirSync(path);
+      } else {
+        fs.unlinkSync(path);
+      }
+      return true;
+    } catch (e) {
+      Store.lastErrorText = Err.text(e, '删除失败');
+      return false;
+    }
   }
 }

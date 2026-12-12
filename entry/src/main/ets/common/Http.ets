@@ -16,6 +16,10 @@ export class Http {
     return Http.send(url, http.RequestMethod.POST, body, token);
   }
 
+  static async put(url: string, body: string, token: string): Promise<string> {
+    return Http.send(url, http.RequestMethod.PUT, body, token);
+  }
+
   private static async send(url: string, method: http.RequestMethod, body: string, token: string): Promise<string> {
     // 网络抖动重试一次（仅对 GET/POST 的空副作用请求安全，这里都是只读接口）
     try {

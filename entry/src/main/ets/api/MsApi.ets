@@ -1,7 +1,7 @@
 import { Http } from '../common/Http';
 import { Const } from '../common/Constants';
 import { Log } from '../common/Logger';
-import { MsResponse, RepoInfo, RepoFile, FilesData, DatasetSearchItem, SearchHit, UserInfoData } from '../common/Types';
+import { MsResponse, RepoInfo, RepoFile, FilesData, DatasetSearchItem, SearchHit, UserInfoData, ModelBrief, ModelSearchResult } from '../common/Types';
 
 /**
  * 魔搭（ModelScope）开放接口封装
@@ -130,96 +130,42 @@ export class MsApi {
     return out;
   }
 
-  /** 模型搜索：魔搭要求登录，必须带 Access Token */
+  /**
+   * 模型搜索
+   * 实测端点：PUT /api/v1/dolphin/models
+   * 关键字参数名是 Name（不是 Query），返回 Data.Model.Models[]
+   * 匿名即可访问，无需登录。
+   */
   static async searchModels(query: string, page: number, pageSize: number, token: string): Promise<SearchHit[]> {
-    if (token.length === 0) {
-      throw new Error('模型搜索需要 Access Token，请先在「设置」中填写');
-    }
-    const url: string = Const.API_BASE + '/models';
-    const body: string = '{"PageSize":' + pageSize.toString()
+    const url: string = Const.API_BASE + '/dolphin/models';
+    const body: string = '{"Name":' + JSON.stringify(query)
+      + ',"PageSize":' + pageSize.toString()
       + ',"PageNumber":' + page.toString()
-      + ',"SortBy":"Default","Target":"","Query":' + JSON.stringify(query) + '}';
-    const text: string = await Http.post(url, body, token);
-    const resp: MsResponse<Object> = JSON.parse(text) as MsResponse<Object>;
-    const rows: Object[] = MsApi.pickArray(resp.Data);
+      + ',"SortBy":"Default"}';
+    const text: string = await Http.put(url, body, token);
+    const resp: MsResponse<ModelSearchResult> = JSON.parse(text) as MsResponse<ModelSearchResult>;
     const out: SearchHit[] = [];
+    if (resp.Data === undefined || resp.Data.Model === undefined || resp.Data.Model.Models === undefined) {
+      return out;
+    }
+    const rows: ModelBrief[] = resp.Data.Model.Models;
     for (let i = 0; i < rows.length; i++) {
-      const rec: Record<string, Object> = rows[i] as Record<string, Object>;
-      let ns: string = MsApi.readStr(rec, 'Path');
-      if (ns.length === 0) {
-        ns = MsApi.readStr(rec, 'Namespace');
-      }
-      if (ns.length === 0) {
-        ns = MsApi.readStr(rec, 'Owner');
-      }
+      const m: ModelBrief = rows[i];
+      const size: number = m.StorageSize !== undefined && m.StorageSize > 0
+        ? m.StorageSize : (m.Size !== undefined ? m.Size : 0);
       out.push({
-        namespace: ns,
-        name: MsApi.readStr(rec, 'Name'),
-        chineseName: MsApi.readStr(rec, 'ChineseName'),
-        description: MsApi.readStr(rec, 'Description'),
-        downloads: MsApi.readNum(rec, 'Downloads'),
-        license: MsApi.readStr(rec, 'License'),
-        size: MsApi.readNum(rec, 'StorageSize'),
-        updated: MsApi.readNum(rec, 'LastUpdatedTime')
+        namespace: m.Path !== undefined ? m.Path : '',
+        name: m.Name !== undefined ? m.Name : '',
+        chineseName: m.ChineseName !== undefined ? m.ChineseName : '',
+        description: m.Description !== undefined ? m.Description : '',
+        downloads: m.Downloads !== undefined ? m.Downloads : 0,
+        license: m.License !== undefined ? m.License : '',
+        size: size,
+        updated: m.LastUpdatedTime !== undefined ? m.LastUpdatedTime : 0
       });
     }
     Log.i('MsApi', 'model search hits=' + out.length.toString());
     return out;
   }
 
-  /** 兼容不同版本返回结构：Data / Data.Models / Data.Model.Models */
-  private static pickArray(data: Object | undefined): Object[] {
-    if (data === undefined || data === null) {
-      return [];
-    }
-    if (Array.isArray(data)) {
-      return data as Object[];
-    }
-    const rec: Record<string, Object> = data as Record<string, Object>;
-    const keys: string[] = ['Models', 'Model', 'Items', 'List', 'Data'];
-    for (let i = 0; i < keys.length; i++) {
-      const v: Object | undefined = rec[keys[i]];
-      if (v === undefined || v === null) {
-        continue;
-      }
-      if (Array.isArray(v)) {
-        return v as Object[];
-      }
-      const inner: Record<string, Object> = v as Record<string, Object>;
-      const arr: Object | undefined = inner['Models'];
-      if (arr !== undefined && arr !== null && Array.isArray(arr)) {
-        return arr as Object[];
-      }
-    }
-    return [];
-  }
-
-  private static readStr(rec: Record<string, Object>, key: string): string {
-    const v: Object | undefined = rec[key];
-    if (v === undefined || v === null) {
-      return '';
-    }
-    if (typeof v === 'string') {
-      return v as string;
-    }
-    if (typeof v === 'number') {
-      return (v as number).toString();
-    }
-    return '';
-  }
-
-  private static readNum(rec: Record<string, Object>, key: string): number {
-    const v: Object | undefined = rec[key];
-    if (v === undefined || v === null) {
-      return 0;
-    }
-    if (typeof v === 'number') {
-      return v as number;
-    }
-    if (typeof v === 'string') {
-      const n: number = Number(v as string);
-      return isNaN(n) ? 0 : n;
-    }
-    return 0;
-  }
 }

@@ -12,6 +12,8 @@ export class Settings {
   private static tokenValue: string = '';
   private static cookieValue: string = '';
   private static userNameValue: string = '';
+  private static storageModeValue: string = 'private';
+  private static storageUriValue: string = '';
   private static concurrencyValue: number = 2;
   private static revisionValue: string = 'master';
   private static loaded: boolean = false;
@@ -35,6 +37,8 @@ export class Settings {
       Settings.tokenValue = Settings.readStr('token', '');
       Settings.cookieValue = Settings.readStr('cookie', '');
       Settings.userNameValue = Settings.readStr('userName', '');
+      Settings.storageModeValue = Settings.readStr('storageMode', 'private');
+      Settings.storageUriValue = Settings.readStr('storageUri', '');
       Settings.concurrencyValue = Settings.readNum('concurrency', 2);
       Settings.revisionValue = Settings.readStr('revision', 'master');
       AuthHeader.token = Settings.tokenValue;
@@ -57,6 +61,26 @@ export class Settings {
 
   static get userName(): string {
     return Settings.userNameValue;
+  }
+
+  /** private = 应用私有目录；custom = 用户选择的公共目录 */
+  static get storageMode(): string {
+    return Settings.storageModeValue;
+  }
+
+  static get storageUri(): string {
+    return Settings.storageUriValue;
+  }
+
+  static get usesCustomStorage(): boolean {
+    return Settings.storageModeValue === 'custom' && Settings.storageUriValue.length > 0;
+  }
+
+  static async setStorage(uri: string): Promise<void> {
+    Settings.storageUriValue = uri;
+    Settings.storageModeValue = uri.length > 0 ? 'custom' : 'private';
+    await Settings.put('storageUri', Settings.storageUriValue);
+    await Settings.put('storageMode', Settings.storageModeValue);
   }
 
   static get loggedIn(): boolean {

@@ -1,4 +1,3 @@
-import { common } from '@kit.AbilityKit';
 import { RepoSummary, SearchHit, RepoParams } from '../common/Types';
 import { RECOMMENDED_MODELS } from '../common/Recommended';
 import { Tok } from '../common/Design';
@@ -13,20 +12,10 @@ export struct ModelsTab {
   @State list: RepoSummary[] = [];
   @State loading: boolean = false;
   @State tip: string = '';
-  @State hasToken: boolean = false;
   @State searched: boolean = false;
 
   aboutToAppear(): void {
     this.list = RECOMMENDED_MODELS;
-    this.hasToken = Settings.loggedIn;
-    const ctx: common.UIAbilityContext | undefined = AppStorage.get<common.UIAbilityContext>('appContext');
-    if (ctx !== undefined) {
-      Settings.load(ctx).then(() => {
-        this.hasToken = Settings.loggedIn;
-      }).catch((e: Error) => {
-        this.tip = Err.text(e, '配置读取失败');
-      });
-    }
   }
 
   private open(id: string): void {
@@ -55,10 +44,6 @@ export struct ModelsTab {
     }
     if (kw.indexOf('/') > 0 && kw.indexOf(' ') < 0) {
       this.open(kw);
-      return;
-    }
-    if (!this.hasToken) {
-      this.tip = '模型搜索需要登录：到「设置」登录魔搭（或填写 Access Token）。也可直接输入 命名空间/模型名，例如 Qwen/Qwen2.5-0.5B-Instruct';
       return;
     }
     this.loading = true;

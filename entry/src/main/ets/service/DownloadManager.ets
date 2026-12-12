@@ -135,8 +135,11 @@ export class DlMgr {
     item.state = 'running';
     item.error = '';
     DlMgr.running++;
+    // 自定义目录时，系统下载服务只能写沙箱，先落缓存再搬运
+    const custom: boolean = Store.isCustom();
+    const workPath: string = custom ? Store.workPath(item.id) : item.savePath;
     try {
-      Store.ensureParent(item.savePath);
+      Store.ensureParent(workPath);
       const header: Record<string, string> = { 'User-Agent': Const.UA };
       if (AuthHeader.token.length > 0) {
         header['Authorization'] = 'Bearer ' + AuthHeader.token;
@@ -146,7 +149,7 @@ export class DlMgr {
       const config: request.DownloadConfig = {
         url: item.url,
         header: header,
-        filePath: item.savePath,
+        filePath: workPath,
         enableMetered: true,
         enableRoaming: true,
         background: true,
@@ -162,6 +165,15 @@ export class DlMgr {
         }
       });
       task.on('complete', () => {
+        if (custom) {
+          if (!Store.publish(workPath, item.savePath)) {
+            item.state = 'failed';
+            item.error = '已下载到缓存，复制到目标目录失败：' + Store.lastError();
+            Log.e('DlMgr', 'publish failed ' + item.filePath);
+            DlMgr.finish(item);
+            return;
+          }
+        }
         item.state = 'done';
         if (item.size > 0) {
           item.received = item.size;
@@ -179,6 +191,9 @@ export class DlMgr {
       item.state = 'failed';
       item.error = Err.text(e, '下载启动失败');
       Log.e('DlMgr', 'start error ' + item.error);
+      if (custom && Store.exists(workPath)) {
+        Store.deleteTree(workPath);
+      }
       DlMgr.finish(item);
     }
   }

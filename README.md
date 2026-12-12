@@ -11,7 +11,7 @@
 - 包名：`com.modelhub.downloader`
 - 语言/框架：ArkTS + ArkUI 声明式（ArkUI V1 状态管理，兼容性好）
 - 权限：仅 `ohos.permission.INTERNET`
-- 代码规模：22 个 `.ets` 文件、约 3500 行
+- 代码规模：23 个 `.ets` 文件、约 3800 行
 - CI：GitHub Actions 拉取 HarmonyOS 命令行工具链，直接产出 HAP artifact
 
 ---
@@ -29,7 +29,7 @@
 | 数据集目录（逐层） | GET | `…/datasets/{ns}/{name}/repo/tree?Revision=master&Root=&PageNumber=1&PageSize=100` |
 | 数据集文件下载 | GET | `…/datasets/{ns}/{name}/repo?Revision=master&FilePath={path}` |
 | 数据集搜索（匿名可用） | GET | `…/api/v1/dolphin/datasets?PageSize=20&PageNumber=1&SortBy=Default&Target=&Query={关键词}` |
-| 模型搜索（需登录） | POST | `…/api/v1/models`，`Authorization: Bearer <Access Token>` |
+| 模型搜索（**匿名可用**） | PUT | `…/api/v1/dolphin/models`，body `{Name, PageSize, PageNumber, SortBy}` |
 
 关键实测结论：
 
@@ -37,13 +37,19 @@
 2. **数据集**没有 `repo/files`，只有 `repo/tree`，需要 `Root` 逐层下钻并支持 `PageNumber/PageSize` 分页；`Data.TotalCount` 是当前目录条目总数。
 3. **大文件走 CDN**：请求 `repo?FilePath=model.safetensors` 会 `302` 跳到 `cdn-lfs-cn-1.modelscope.cn`，响应头带 `Accept-Ranges: bytes`，即**支持断点续传**。
 4. 数据集搜索的关键字参数是 **`Query`**（`Name`、`Keyword`、`Search` 都会被忽略）。
-5. 模型搜索接口 **匿名返回 401**（`login required`），必须带 Access Token；因此本 App 的模型搜索只有在设置里填了 Token 才可用，其余功能全部匿名可用。
+5. **模型搜索是 `PUT /api/v1/dolphin/models`，关键字参数叫 `Name`（不是 `Query`），且匿名即可用**。早期版本误用了 `POST /api/v1/models`，该端点其实是「按路径取模型」，会返回 `参数错误：模型路径不能为空`。
+6. 未登录调 `POST /api/v1/models`、`GET /api/v1/users/info` 返回 401 —— 这是登录态检测的依据，与搜索无关。
 
 > 想自己复核接口：`python tools/probe_api.py`（会打印上面 5 类端点的状态码与字段）。
 
 ---
 
 ## 2. 功能
+
+**下载位置可更改**
+- 两种落点：应用私有目录（默认，卸载即清理）/ 用户选择的公共目录（如「下载」，文件管理器可直接浏览）
+- 公共目录通过系统目录选择器授权，下载先落缓存再搬运；授权失效会明确提示
+- 内置「已下载文件」页面：浏览、导出（系统保存面板）、删除
 
 **魔搭登录**
 - 应用内用 Web 组件承载官方登录页（阿里 passport：密码 / 短信 / 扫码均可）
@@ -156,9 +162,28 @@ hvigorw --mode module -p product=default -p module=entry@default assembleHap
 
 > 若工程目录里没有 `hvigorw` / `hvigor/hvigor-wrapper.js`（本工程为手写骨架，未带 wrapper 二进制），直接让 DevEco Studio 打开一次，IDE 会自动补齐 wrapper 与依赖；或从任意 DevEco 新建工程的根目录把 `hvigorw`、`hvigorw.bat`、`hvigor/` 复制过来。
 
+
 ---
 
-## 6. 目录结构
+## 6. 存储与文件
+
+HarmonyOS 对第三方应用做了沙箱隔离：**普通应用不能直接往公共「下载」目录写文件**。所以这里给了两条路径：
+
+| 位置 | 路径示例 | 文件管理器可见 | 说明 |
+| --- | --- | --- | --- |
+| 应用私有（默认） | `/data/storage/el2/base/haps/entry/files/models/...` | ❌ | 最稳，卸载即清理；用 App 内「已下载文件」查看 |
+| 公共目录（自选） | 例如 `Downloads/ModelHub/...` | ✅ | 通过 `DocumentViewPicker.select(FOLDER)` 授权；系统下载服务只能写沙箱，所以先落 `cacheDir/pending` 再 `copyFile` 搬运 |
+
+实现要点：
+
+- 设置页「下载位置」一键更改，也可「恢复默认」
+- 目录授权走 `fileShare.persistPermission`，但该能力需要受限权限 `ohos.permission.FILE_ACCESS_PERSIST`（普通调试签名一般拿不到），失败会自动降级为**本次会话有效**，UI 会提示「重启后可能失效，重新选择即可」
+- 每次下载完成后才搬运，失败会保留缓存文件并报错，不会静默丢数据
+- 兜底能力：`pages/Files.ets` 里每个文件都能「导出」，走 `DocumentViewPicker.save`，系统保证可写，必定落在你能看到的目录
+
+---
+
+## 7. 目录结构
 
 ```
 ModelHub/
@@ -195,7 +220,7 @@ ModelHub/
 
 ---
 
-## 7. CI：GitHub Actions 构建 HAP
+## 8. CI：GitHub Actions 构建 HAP
 
 推送到 `main`、打 tag、发起 PR 或手动 `Run workflow` 都会触发 `.github/workflows/build-hap.yml`：
 
@@ -216,7 +241,7 @@ ModelHub/
 
 ---
 
-## 8. 使用流程
+## 9. 使用流程
 
 1. 打开 App，「模型」页默认展示推荐模型；点任意一项进入详情。
 2. 详情页浏览目录 → 勾选文件 → 「下载选中」；或直接「全部下载」（会提示文件数与总体积）。
@@ -226,7 +251,7 @@ ModelHub/
 
 ---
 
-## 9. 已知限制与注意
+## 10. 已知限制与注意
 
 - **不涉及推理**：只下载文件，不内置任何推理运行时（`.gguf`/`.safetensors` 只落盘）。
 - **模型搜索依赖登录**：`POST /api/v1/models` 需要登录态（App 内 Web 登录或手动 Token 均可）。数据集搜索与公开仓库下载不需要登录。
@@ -237,7 +262,7 @@ ModelHub/
 
 ---
 
-## 10. 排错
+## 11. 排错
 
 | 现象 | 处理 |
 | --- | --- |
@@ -250,7 +275,7 @@ ModelHub/
 
 ---
 
-## 11. 参考
+## 12. 参考
 
 - 魔搭文档：<https://www.modelscope.cn/docs/home>
 - 模型仓库页：`https://www.modelscope.cn/models/{ns}/{name}`
