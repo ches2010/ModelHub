@@ -1,4 +1,5 @@
 import { request } from '@kit.BasicServicesKit';
+import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { Const } from '../common/Constants';
 import { Log } from '../common/Logger';
@@ -6,6 +7,7 @@ import { Fmt } from '../common/Format';
 import { Store } from './Store';
 import { Err } from '../common/Err';
 import { AuthHeader } from '../common/AuthHeader';
+import { TaskRecord } from '../common/Types';
 
 /**
  * 单个下载项
@@ -40,6 +42,40 @@ export class DlItem {
     item.id = kind + '|' + ns + '/' + repoName + '|' + revision + '|' + filePath;
     return item;
   }
+
+  toRecord(): TaskRecord {
+    return {
+      id: this.id,
+      kind: this.kind,
+      namespace: this.namespace,
+      repoName: this.repoName,
+      revision: this.revision,
+      filePath: this.filePath,
+      url: this.url,
+      savePath: this.savePath,
+      size: this.size,
+      received: this.received,
+      state: this.state,
+      error: this.error
+    };
+  }
+
+  static fromRecord(r: TaskRecord): DlItem {
+    const item: DlItem = new DlItem();
+    item.id = r.id;
+    item.kind = r.kind;
+    item.namespace = r.namespace;
+    item.repoName = r.repoName;
+    item.revision = r.revision;
+    item.filePath = r.filePath;
+    item.url = r.url;
+    item.savePath = r.savePath;
+    item.size = r.size;
+    item.received = r.received;
+    item.state = r.state;
+    item.error = r.error;
+    return item;
+  }
 }
 
 /**
@@ -52,10 +88,150 @@ export class DlMgr {
   private static tasks: Map<string, request.DownloadTask> = new Map();
   private static running: number = 0;
   private static ctx: common.UIAbilityContext | undefined = undefined;
+  private static prefs: preferences.Preferences | undefined = undefined;
+  private static loadingPrefs: Promise<preferences.Preferences | undefined> | undefined = undefined;
+  private static verifyTimer: number = -1;
   static maxConcurrent: number = 2;
 
   static init(ctx: common.UIAbilityContext): void {
     DlMgr.ctx = ctx;
+    DlMgr.restore().catch((e: Error) => {
+      Log.w('DlMgr', 'restore failed: ' + Err.text(e, ''));
+    });
+  }
+
+  private static prefsAsync(): Promise<preferences.Preferences | undefined> {
+    if (DlMgr.prefs !== undefined) {
+      return Promise.resolve(DlMgr.prefs);
+    }
+    if (DlMgr.loadingPrefs !== undefined) {
+      return DlMgr.loadingPrefs;
+    }
+    const ctx: common.UIAbilityContext | undefined = DlMgr.ctx;
+    if (ctx === undefined) {
+      return Promise.resolve(undefined);
+    }
+    DlMgr.loadingPrefs = preferences.getPreferences(ctx, 'modelhub_tasks')
+      .then((p: preferences.Preferences) => {
+        DlMgr.prefs = p;
+        return p;
+      })
+      .catch((e: Error) => {
+        Log.w('DlMgr', 'task prefs failed');
+        return undefined;
+      });
+    return DlMgr.loadingPrefs;
+  }
+
+  /** 落盘任务列表，重启后可恢复，避免「通知栏还在跑、列表却空了」 */
+  private static persist(): void {
+    const recs: TaskRecord[] = [];
+    for (let i = 0; i < DlMgr.items.length; i++) {
+      recs.push(DlMgr.items[i].toRecord());
+    }
+    const json: string = JSON.stringify(recs);
+    DlMgr.prefsAsync().then((p: preferences.Preferences | undefined) => {
+      if (p === undefined) {
+        return;
+      }
+      p.put('tasks', json).then(() => p.flush()).catch((e: Error) => {
+        Log.w('DlMgr', 'persist failed');
+      });
+    });
+  }
+
+  /**
+   * 重启后系统下载服务可能仍在后台跑，
+   * 每 5s 检查一次中断任务的目标文件，写满即转为完成（最多盯 2 分钟）。
+   */
+  private static startVerify(): void {
+    if (DlMgr.verifyTimer >= 0) {
+      return;
+    }
+    let rounds: number = 0;
+    DlMgr.verifyTimer = setInterval(() => {
+      rounds++;
+      let changed: boolean = false;
+      for (let i = 0; i < DlMgr.items.length; i++) {
+        const item: DlItem = DlMgr.items[i];
+        if (item.state !== 'interrupted' || item.size <= 0) {
+          continue;
+        }
+        const size: number = Store.fileSize(item.savePath);
+        if (size === item.size) {
+          item.state = 'done';
+          item.received = size;
+          item.error = '';
+          changed = true;
+        } else if (size > 0 && size !== item.received) {
+          item.received = size;
+          changed = true;
+        }
+      }
+      if (changed) {
+        DlMgr.persist();
+      }
+      if (rounds >= 24 || !DlMgr.hasInterrupted()) {
+        if (DlMgr.verifyTimer >= 0) {
+          clearInterval(DlMgr.verifyTimer);
+          DlMgr.verifyTimer = -1;
+        }
+      }
+    }, 5000);
+  }
+
+  private static hasInterrupted(): boolean {
+    for (let i = 0; i < DlMgr.items.length; i++) {
+      if (DlMgr.items[i].state === 'interrupted') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static async restore(): Promise<void> {
+    const p: preferences.Preferences | undefined = await DlMgr.prefsAsync();
+    if (p === undefined) {
+      return;
+    }
+    let raw: string = '';
+    try {
+      const v: preferences.ValueType = p.getSync('tasks', '');
+      if (typeof v === 'string') {
+        raw = v as string;
+      }
+    } catch (e) {
+      return;
+    }
+    if (raw.length === 0) {
+      return;
+    }
+    try {
+      const recs: TaskRecord[] = JSON.parse(raw) as TaskRecord[];
+      const out: DlItem[] = [];
+      for (let i = 0; i < recs.length; i++) {
+        const item: DlItem = DlItem.fromRecord(recs[i]);
+        if (item.state === 'running' || item.state === 'waiting' || item.state === 'paused') {
+          // 进程重启后系统任务句柄不可恢复：文件已完整就当作完成，否则标记中断
+          if (item.size > 0 && Store.exists(item.savePath) && Store.fileSize(item.savePath) === item.size) {
+            item.state = 'done';
+            item.received = item.size;
+            item.error = '';
+          } else {
+            item.state = 'interrupted';
+            item.error = '应用重启后任务已中断，可点「重试」重新下载';
+          }
+        }
+        out.push(item);
+      }
+      DlMgr.items = out;
+      Store.clearPending();
+      DlMgr.persist();
+      DlMgr.startVerify();
+      Log.i('DlMgr', 'restored ' + out.length.toString() + ' tasks');
+    } catch (e) {
+      Log.w('DlMgr', 'restore parse failed');
+    }
   }
 
   static snapshot(): DlItem[] {
@@ -104,10 +280,12 @@ export class DlMgr {
       item.received = localSize;
       item.size = localSize;
       DlMgr.items.push(item);
+      DlMgr.persist();
       return;
     }
     DlMgr.items.push(item);
     DlMgr.queue.push(item.id);
+    DlMgr.persist();
     DlMgr.pump();
   }
 
@@ -176,7 +354,7 @@ export class DlMgr {
               Log.i('DlMgr', 'complete ' + item.filePath);
             } else {
               item.state = 'failed';
-              item.error = '已下载到缓存，复制到目标目录失败：' + Store.lastError();
+              item.error = '文件已下载完成，但保存到所选目录失败：' + Store.lastError();
               Log.e('DlMgr', 'publish failed ' + item.filePath);
             }
             DlMgr.finish(item);
@@ -212,6 +390,7 @@ export class DlMgr {
       DlMgr.running--;
     }
     DlMgr.tasks.delete(item.id);
+    DlMgr.persist();
     DlMgr.pump();
   }
 
@@ -234,6 +413,7 @@ export class DlMgr {
       }
     }
     item.state = 'paused';
+    DlMgr.persist();
   }
 
   static async resume(id: string): Promise<void> {
@@ -247,6 +427,7 @@ export class DlMgr {
         await task.resume();
         item.state = 'running';
         DlMgr.running++;
+        DlMgr.persist();
         return;
       } catch (e) {
         Log.w('DlMgr', 'resume failed, requeue ' + id);
@@ -267,6 +448,7 @@ export class DlMgr {
     item.error = '';
     item.received = 0;
     DlMgr.queue.push(item.id);
+    DlMgr.persist();
     DlMgr.pump();
   }
 
@@ -286,11 +468,13 @@ export class DlMgr {
     }
     DlMgr.items = DlMgr.items.filter((it: DlItem) => it.id !== id);
     DlMgr.queue = DlMgr.queue.filter((qid: string) => qid !== id);
+    DlMgr.persist();
     DlMgr.pump();
   }
 
   static clearFinished(): void {
     DlMgr.items = DlMgr.items.filter((it: DlItem) => it.state !== 'done' && it.state !== 'failed');
+    DlMgr.persist();
   }
 
   static async pauseAll(): Promise<void> {

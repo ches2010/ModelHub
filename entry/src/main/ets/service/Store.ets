@@ -1,6 +1,7 @@
 import { fileIo as fs, picker, fileShare } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { Log } from '../common/Logger';
+import { Fmt } from '../common/Format';
 import { Err } from '../common/Err';
 import { Settings } from './Settings';
 
@@ -48,13 +49,57 @@ export class Store {
     return '应用私有目录';
   }
 
+  /**
+   * 公共目录下尝试建 <sub>/<ns__name>/ 结构；
+   * 系统授权目录常常不允许创建子目录，失败就退化为「目录根 + 扁平文件名」，
+   * 否则复制阶段会因父目录不存在而报 No such file or directory。
+   */
+  static makeDirOk(dir: string): boolean {
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+      return fs.accessSync(dir);
+    } catch (e) {
+      return false;
+    }
+  }
+
   static repoDir(kind: string, ns: string, name: string): string {
     const sub: string = kind === 'dataset' ? 'datasets' : 'models';
-    return Store.rootPath() + '/' + sub + '/' + ns + '__' + name;
+    const base: string = Store.rootPath();
+    if (!Store.isCustom()) {
+      return base + '/' + sub + '/' + ns + '__' + name;
+    }
+    const nested: string = base + '/' + sub + '/' + ns + '__' + name;
+    if (Store.makeDirOk(nested)) {
+      return nested;
+    }
+    return base;
   }
 
   static targetPath(kind: string, ns: string, name: string, filePath: string): string {
-    return Store.repoDir(kind, ns, name) + '/' + filePath;
+    const dir: string = Store.repoDir(kind, ns, name);
+    if (Store.isCustom() && dir === Store.rootPath()) {
+      return dir + '/' + ns + '__' + name + '_' + Fmt.shortName(filePath);
+    }
+    return dir + '/' + filePath;
+  }
+
+  /** 启动时清掉上次遗留的中转文件 */
+  static clearPending(): void {
+    const dir: string = Store.cacheDir + '/pending';
+    try {
+      if (!Store.exists(dir)) {
+        return;
+      }
+      const names: string[] = fs.listFileSync(dir);
+      for (let i = 0; i < names.length; i++) {
+        Store.deleteTree(dir + '/' + names[i]);
+      }
+    } catch (e) {
+      Log.w('Store', 'clearPending failed');
+    }
   }
 
   /** 下载中转路径（custom 模式使用） */
@@ -140,7 +185,7 @@ export class Store {
       await Store.copyAsync(src, dest);
       const written: number = Store.fileSize(dest);
       if (expect > 0 && written !== expect) {
-        Store.lastErrorText = '复制不完整（' + written.toString() + '/' + expect.toString() + ' 字节）';
+        Store.lastErrorText = '写入不完整（' + written.toString() + '/' + expect.toString() + ' 字节）';
         Log.e('Store', 'publish incomplete: ' + Store.lastErrorText);
         return false;
       }
@@ -149,7 +194,7 @@ export class Store {
       }
       return true;
     } catch (e) {
-      Store.lastErrorText = Err.text(e, '复制到目标目录失败');
+      Store.lastErrorText = '保存到所选目录失败（' + Err.text(e, '目录不可用') + '）';
       Log.e('Store', 'publish failed: ' + Store.lastErrorText);
       return false;
     }

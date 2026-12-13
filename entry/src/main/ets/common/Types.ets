@@ -117,6 +117,21 @@ export interface ModelSearchPage {
   TotalCount?: number;
 }
 
+export interface TaskRecord {
+  id: string;
+  kind: string;
+  namespace: string;
+  repoName: string;
+  revision: string;
+  filePath: string;
+  url: string;
+  savePath: string;
+  size: number;
+  received: number;
+  state: string;
+  error: string;
+}
+
 export interface UserInfoData {
   UserName?: string;
   NickName?: string;

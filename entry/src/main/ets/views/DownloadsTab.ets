@@ -136,6 +136,9 @@ export struct DownloadsTab {
     if (state === 'failed') {
       return '失败';
     }
+    if (state === 'interrupted') {
+      return '已中断';
+    }
     return '排队中';
   }
 
@@ -145,6 +148,9 @@ export struct DownloadsTab {
     }
     if (state === 'failed') {
       return Tok.err;
+    }
+    if (state === 'interrupted') {
+      return Tok.warn;
     }
     if (state === 'running') {
       return Tok.primary;
@@ -158,6 +164,9 @@ export struct DownloadsTab {
     }
     if (state === 'failed') {
       return Tok.errSoft;
+    }
+    if (state === 'interrupted') {
+      return Tok.warnSoft;
     }
     if (state === 'running') {
       return Tok.primarySoft;
@@ -186,6 +195,9 @@ export struct DownloadsTab {
     }
     if (item.state === 'failed') {
       return item.error.length > 0 ? item.error : '下载失败';
+    }
+    if (item.state === 'interrupted') {
+      return item.error.length > 0 ? item.error : '应用重启后任务已中断';
     }
     return '已完成';
   }
@@ -442,7 +454,7 @@ export struct DownloadsTab {
               DlMgr.resume(item.id);
             })
         }
-        if (item.state === 'failed') {
+        if (item.state === 'failed' || item.state === 'interrupted') {
           Text('重试')
             .fontSize(10)
             .fontColor(Tok.primary)
