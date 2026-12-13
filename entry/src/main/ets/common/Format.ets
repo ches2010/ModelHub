@@ -57,6 +57,35 @@ export class Fmt {
     return p;
   }
 
+  /** 剩余时间：剩余字节数 / 当前速度（字节每秒） */
+  static eta(remainingBytes: number, bytesPerSec: number): string {
+    if (remainingBytes <= 0) {
+      return '已完成';
+    }
+    if (bytesPerSec <= 0) {
+      return '—';
+    }
+    const sec: number = Math.round(remainingBytes / bytesPerSec);
+    if (sec < 1) {
+      return '即将完成';
+    }
+    if (sec < 60) {
+      return sec.toString() + ' 秒';
+    }
+    if (sec < 3600) {
+      const m: number = Math.floor(sec / 60);
+      const s: number = sec % 60;
+      return m.toString() + ' 分 ' + s.toString() + ' 秒';
+    }
+    const h: number = Math.floor(sec / 3600);
+    const m2: number = Math.floor((sec % 3600) / 60);
+    if (h >= 24) {
+      const d: number = Math.floor(h / 24);
+      return d.toString() + ' 天 ' + (h % 24).toString() + ' 小时';
+    }
+    return h.toString() + ' 小时 ' + m2.toString() + ' 分';
+  }
+
   /** 取扩展名缩写，用于文件徽标（最多 3 字符） */
   static ext(path: string): string {
     const name: string = Fmt.shortName(path);

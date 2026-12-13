@@ -3,15 +3,24 @@ import { Fmt } from '../common/Format';
 import { DlItem, DlMgr } from '../service/DownloadManager';
 import { Settings } from '../service/Settings';
 
+/** 单任务测速采样 */
+class SpeedSample {
+  bytes: number = 0;
+  time: number = 0;
+  speed: number = 0;
+}
+
 @Component
 export struct DownloadsTab {
   @State items: DlItem[] = [];
   @State speed: number = 0;
+  @State etaText: string = '—';
   @State totalBytes: number = 0;
   @State receivedBytes: number = 0;
   @State doneCount: number = 0;
   @State runCount: number = 0;
   private timer: number = -1;
+  private samples: Map<string, SpeedSample> = new Map();
   private lastBytes: number = 0;
   private lastTime: number = 0;
 
@@ -30,24 +39,70 @@ export struct DownloadsTab {
     }
   }
 
+  /** 每个任务按 0.5s 以上间隔采样，避免抖动 */
+  private sample(item: DlItem, now: number): void {
+    const s: SpeedSample | undefined = this.samples.get(item.id);
+    if (s === undefined) {
+      const created: SpeedSample = new SpeedSample();
+      created.bytes = item.received;
+      created.time = now;
+      this.samples.set(item.id, created);
+      return;
+    }
+    const dt: number = (now - s.time) / 1000;
+    if (dt >= 0.5) {
+      const delta: number = item.received - s.bytes;
+      s.speed = delta > 0 ? Math.round(delta / dt) : 0;
+      s.bytes = item.received;
+      s.time = now;
+    }
+  }
+
+  private taskSpeed(id: string): number {
+    const s: SpeedSample | undefined = this.samples.get(id);
+    return s === undefined ? 0 : s.speed;
+  }
+
+  private pruneSamples(): void {
+    if (this.samples.size <= this.items.length) {
+      return;
+    }
+    const alive: Map<string, SpeedSample> = new Map();
+    for (let i = 0; i < this.items.length; i++) {
+      const s: SpeedSample | undefined = this.samples.get(this.items[i].id);
+      if (s !== undefined) {
+        alive.set(this.items[i].id, s);
+      }
+    }
+    this.samples = alive;
+  }
+
   private refresh(): void {
     this.items = DlMgr.snapshot();
+    const now: number = Date.now();
     let done: number = 0;
     let total: number = 0;
     let received: number = 0;
+    let remaining: number = 0;
+    let unknownSize: boolean = false;
     for (let i = 0; i < this.items.length; i++) {
       const it: DlItem = this.items[i];
       if (it.state === 'done') {
         done++;
+      } else if (it.size <= 0) {
+        unknownSize = true;
+      } else {
+        remaining += Math.max(0, it.size - it.received);
       }
       total += it.size;
       received += it.received;
+      this.sample(it, now);
     }
     this.doneCount = done;
     this.totalBytes = total;
     this.receivedBytes = received;
     this.runCount = DlMgr.pendingCount();
-    const now: number = Date.now();
+
     if (this.lastTime > 0) {
       const dt: number = (now - this.lastTime) / 1000;
       if (dt >= 0.5) {
@@ -60,6 +115,12 @@ export struct DownloadsTab {
       this.lastBytes = received;
       this.lastTime = now;
     }
+    if (unknownSize) {
+      this.etaText = this.speed > 0 ? '计算中' : '—';
+    } else {
+      this.etaText = Fmt.eta(remaining, this.speed);
+    }
+    this.pruneSamples();
   }
 
   private stateText(state: string): string {
@@ -104,6 +165,31 @@ export struct DownloadsTab {
     return Tok.chip;
   }
 
+  /** 任务卡第二行：速度 + 剩余时间 */
+  private taskDetail(item: DlItem): string {
+    if (item.state === 'running') {
+      const sp: number = this.taskSpeed(item.id);
+      if (sp <= 0) {
+        return '正在测速…';
+      }
+      if (item.size <= 0) {
+        return Fmt.speed(sp) + ' · 大小未知';
+      }
+      const left: number = Math.max(0, item.size - item.received);
+      return Fmt.speed(sp) + ' · 剩余 ' + Fmt.eta(left, sp);
+    }
+    if (item.state === 'paused') {
+      return '已暂停 · 继续后自动续传';
+    }
+    if (item.state === 'waiting') {
+      return '排队中';
+    }
+    if (item.state === 'failed') {
+      return item.error.length > 0 ? item.error : '下载失败';
+    }
+    return '已完成';
+  }
+
   build() {
     Column() {
       Column() {
@@ -131,7 +217,7 @@ export struct DownloadsTab {
         }
         .width('100%')
         .margin({ top: 4 })
-        Text('由系统下载服务承载，支持断点续传')
+        Text('系统下载服务承载，支持断点续传')
           .fontSize(11)
           .fontColor(Tok.sub)
           .margin({ top: 2 })
@@ -140,16 +226,16 @@ export struct DownloadsTab {
       .width('100%')
       .padding({ left: 20, right: 20, top: 16, bottom: 12 })
 
-      // 汇总卡
+      // 汇总卡：任务 / 完成 / 速度 / 剩余
       Column() {
         Row() {
-          this.stat(Fmt.size(this.totalBytes), '总量')
-          Column().width(1).height(26).backgroundColor(Tok.line)
           this.stat(this.items.length.toString(), '任务')
           Column().width(1).height(26).backgroundColor(Tok.line)
           this.stat(this.doneCount.toString(), '完成')
           Column().width(1).height(26).backgroundColor(Tok.line)
           this.stat(Fmt.speed(this.speed), '速度')
+          Column().width(1).height(26).backgroundColor(Tok.line)
+          this.stat(this.etaText, '剩余')
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
@@ -312,20 +398,26 @@ export struct DownloadsTab {
         .margin({ top: 12 })
 
       Row() {
-        Text(Fmt.size(item.received) + ' / ' + (item.size > 0 ? Fmt.size(item.size) : '未知'))
-          .fontSize(10)
-          .fontColor(Tok.muted)
-        Text(' · ' + Fmt.percent(item.received, item.size).toFixed(0) + '%')
-          .fontSize(10)
-          .fontColor(Tok.muted)
-        Blank()
-        if (item.state === 'failed' && item.error.length > 0) {
-          Text(item.error)
-            .fontSize(9)
-            .fontColor(Tok.err)
+        Column() {
+          Text(Fmt.size(item.received) + ' / ' + (item.size > 0 ? Fmt.size(item.size) : '未知')
+            + ' · ' + Fmt.percent(item.received, item.size).toFixed(0) + '%')
+            .fontSize(10)
+            .fontColor(Tok.muted)
             .maxLines(1)
-            .margin({ right: 8 })
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+          Text(this.taskDetail(item))
+            .fontSize(10)
+            .fontColor(item.state === 'running' ? Tok.primary
+              : (item.state === 'failed' ? Tok.err : Tok.muted))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 2 })
+            .width('100%')
         }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
         if (item.state === 'running') {
           Text('暂停')
             .fontSize(10)
