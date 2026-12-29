@@ -164,16 +164,16 @@ export class Store {
    * 这里统一 open 成 fd 再复制，并对结果做完整性校验。
    */
   private static async copyAsync(srcPath: string, destPath: string): Promise<void> {
-    const src: fs.File = fs.openSync(srcPath, fs.OpenMode.READ_ONLY);
-    let dst: fs.File | undefined = undefined;
+    const src: fs.File = await fs.open(srcPath, fs.OpenMode.READ_ONLY);
     try {
-      dst = fs.openSync(destPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
-      await fs.copyFile(src.fd, dst.fd);
-    } finally {
-      if (dst !== undefined) {
-        fs.closeSync(dst);
+      const dst: fs.File = await fs.open(destPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        await fs.copyFile(src.fd, dst.fd);
+      } finally {
+        await fs.close(dst);
       }
-      fs.closeSync(src);
+    } finally {
+      await fs.close(src);
     }
   }
 
